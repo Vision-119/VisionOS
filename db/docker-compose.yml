@@ -1,0 +1,52 @@
+# VISION OS · 업무 DB (PostgreSQL 17 + pgvector) + Flyway 마이그레이션
+# 같은 파일을 내 PC(개발)와 사내 서버(운영)에서 그대로 쓴다. 다른 것은 .env 뿐.
+#
+#   처음 / 다시 시작:  docker compose up -d db
+#   스키마 적용:       docker compose run --rm flyway migrate
+#   적용 상태 보기:    docker compose run --rm flyway info
+#   (개발 PC만) 가짜 데이터: scripts\seed-dev.ps1
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: visionos-db
+    restart: always
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_ADMIN_USER}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD}
+      TZ: Asia/Seoul
+      PGTZ: Asia/Seoul
+      # 아래 둘은 db/init/01_roles.sh 가 첫 실행 때 앱·워커·백업 계정을 만들 때 씀
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+      DB_WORKER_PASSWORD: ${DB_WORKER_PASSWORD}
+      DB_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro   # 빈 DB로 처음 만들 때 한 번만 실행
+    ports:
+      # 127.0.0.1 = 이 컴퓨터 안에서만 접속. 사내 서버에서도 이대로 둔다(외부 개방 금지).
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_ADMIN_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  flyway:
+    image: flyway/flyway:11
+    profiles: ["tools"]          # up -d 로는 안 뜨고, run 으로만 실행
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/${DB_NAME}
+      FLYWAY_USER: ${DB_ADMIN_USER}
+      FLYWAY_PASSWORD: ${DB_ADMIN_PASSWORD}
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_CLEAN_DISABLED: "true"   # 실수로 전체 삭제(clean) 막기
+    volumes:
+      - ./db/migration:/flyway/sql:ro
+
+volumes:
+  pgdata:

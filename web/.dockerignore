@@ -1,0 +1,8 @@
+# 이미지에 넣지 않는 것: 비밀값 · 개인정보 · 빌드 결과물
+.next
+node_modules
+npm-debug.log*
+.env*
+data/staff.json
+Dockerfile
+*.md

@@ -1,0 +1,12 @@
+# 폴더별 담당자 — 이 폴더를 바꾸는 PR은 담당자 리뷰가 필요합니다 (main 브랜치 보호에서 "Require review from Code Owners" 켜기).
+# 백엔드 담당자의 GitHub 아이디가 정해지면 아래 주석을 풀고 바꾸세요.
+
+*            @kaydeeloka
+/web/        @kaydeeloka
+/db/         @kaydeeloka
+/infra/      @kaydeeloka
+/docs/       @kaydeeloka
+
+# /api/      @<백엔드-담당-GitHub아이디>
+# /worker/   @<백엔드-담당-GitHub아이디>
+# /db/db/migration/  @kaydeeloka @<백엔드-담당-GitHub아이디>   # 스키마는 둘 다 확인

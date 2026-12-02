@@ -1,0 +1,34 @@
+# VISION OS 정문 (HTTPS 자동 + 경로 나누기)
+# DOMAIN 은 infra/.env 에서 옴:
+#   os.vision119.com → Let's Encrypt 정식 인증서 자동 발급
+#   localhost        → Caddy 자체 인증서 (내 PC 시험용, 브라우저 경고는 정상)
+# 상세: docs/knowledge-base/topics/infra/request-routing.md
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	request_body {
+		max_size 50MB   # 분납서 PDF 업로드 여유
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# ---- 2단계: Spring Boot 가 생기면 주석 해제 ----
+	# 지금 Microsoft 로그인은 Next.js(/api/auth/microsoft) 에 있으므로, 로그인을 api 로 옮기기 전까지는
+	# 그 경로를 web 으로 먼저 보낸 뒤 나머지 /api/* 를 api 로 보낸다.
+	# handle /api/auth/microsoft* {
+	# 	reverse_proxy web:3000
+	# }
+	# handle /api/* {
+	# 	reverse_proxy api:8080   # /api 접두사를 지우지 않음 → Spring 컨트롤러도 /api/... 로 매핑
+	# }
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
