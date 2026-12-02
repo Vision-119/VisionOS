@@ -17,8 +17,8 @@ async function Form() {
 export default function FirstLoginPage() {
   return (
     <AuthCard>
-      <h1 className="mt-9 text-2xl font-bold text-slate-900">처음 로그인</h1>
-      <p className="mt-2 mb-7 text-sm text-slate-600">임시 비밀번호를 내 비밀번호로 바꿔 주세요.</p>
+      <h1 className="mt-9 text-2xl font-bold text-ink">처음 로그인</h1>
+      <p className="mt-2 mb-7 text-sm text-ink-muted">임시 비밀번호를 내 비밀번호로 바꿔 주세요.</p>
       <Suspense fallback={<div className="h-80" />}>
         <Form />
       </Suspense>

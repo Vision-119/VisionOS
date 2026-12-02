@@ -40,6 +40,6 @@ function buildNode(id: string, name: string, staff: User[]): OrgNode {
 }
 
 export function buildOrgChart(): OrgNode {
-  const staff = db.users.all().filter((u) => !u.system);
+  const staff = db.users.all().filter((u) => !u.system && !u.test);
   return buildNode("", COMPANY_NAME, staff);
 }

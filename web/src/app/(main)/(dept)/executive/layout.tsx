@@ -1,15 +1,6 @@
 import { DeptShell } from "../_components/DeptShell";
-import type { DeptNavItem } from "../_components/DeptNav";
 
-// 임원실 navbar — add a menu item here when you add a page under this folder.
-const NAV: DeptNavItem[] = [
-  { href: "/executive", label: "팀 홈" },
-];
-
+// /executive — access check for every page in this department. Menu items live in lib/menu.ts (DEPT_SCREENS["executive"]).
 export default function ExecutiveLayout({ children }: LayoutProps<"/executive">) {
-  return (
-    <DeptShell deptId="executive" nav={NAV}>
-      {children}
-    </DeptShell>
-  );
+  return <DeptShell deptId="executive">{children}</DeptShell>;
 }

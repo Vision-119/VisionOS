@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { logout } from "../app/(auth)/actions";
+import { Icon } from "./shell/Icon";
 
 type Props = {
   name: string;
@@ -11,9 +13,10 @@ type Props = {
   team: string;
   ext: string;
   isAdmin: boolean;
+  mode: "work" | "admin";
 };
 
-export default function ProfileMenu({ name, title, email, roleLabel, team, ext, isAdmin }: Props) {
+export default function ProfileMenu({ name, title, email, roleLabel, team, ext, isAdmin, mode }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -33,18 +36,16 @@ export default function ProfileMenu({ name, title, email, roleLabel, team, ext, 
   }, [open]);
 
   const avatar = (size: string) => (
-    <span
-      aria-hidden
-      className={`flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${size} ${
-        isAdmin ? "bg-red-600" : "bg-zinc-700 dark:bg-zinc-600"
-      }`}
-    >
+    <span aria-hidden className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white ${isAdmin ? "bg-admin-500" : "bg-brand-700"} ${size}`}>
       {name.slice(0, 1)}
     </span>
   );
 
+  const teamName = team.split(" › ").pop() || "전사";
+  // 관리자 = 권한이 큰 상태 → role shown in admin red.
+  const role = isAdmin ? <span className="font-semibold text-admin-600 dark:text-admin-300">{roleLabel}</span> : roleLabel;
   const rows = [
-    { label: "권한", value: roleLabel },
+    { label: "권한", value: role },
     { label: "소속", value: team || "—" },
     { label: "내선", value: ext || "—" },
   ];
@@ -56,50 +57,71 @@ export default function ProfileMenu({ name, title, email, roleLabel, team, ext, 
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex items-center gap-2 rounded-full py-1 pr-2 pl-1 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+        className="flex items-center gap-2.5 rounded-xl py-1 pr-2 pl-1 hover:bg-sunk"
       >
-        {avatar("size-8 text-sm")}
-        <span className="hidden text-sm font-medium md:inline">
-          {name} <span className="font-normal text-zinc-500">{title}</span>
+        {avatar("size-10 text-base")}
+        <span className="hidden text-left leading-tight md:block">
+          <span className="block text-[15px] font-bold text-ink">{name}</span>
+          <span className="block text-xs text-ink-soft">
+            {role} · {teamName}
+          </span>
         </span>
-        <svg viewBox="0 0 20 20" fill="currentColor" className={`size-4 text-zinc-500 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden>
-          <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06z" clipRule="evenodd" />
-        </svg>
       </button>
 
       {open && (
-        <div
-          role="menu"
-          className="absolute right-0 z-50 mt-2 w-72 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-800 dark:bg-zinc-950"
-        >
-          <div className="flex items-center gap-3 border-b border-zinc-200 p-4 dark:border-zinc-800">
+        <div role="menu" className="absolute right-0 z-50 mt-2 w-72 overflow-hidden rounded-xl border border-line bg-surface shadow-lg">
+          <div className="flex items-center gap-3 border-b border-line p-4">
             {avatar("size-11 text-base")}
             <div className="min-w-0">
-              <p className="truncate font-semibold">
-                {name} <span className="font-normal text-zinc-500">{title}</span>
+              <p className="truncate font-semibold text-ink">
+                {name} <span className="font-normal text-ink-soft">{title}</span>
               </p>
-              <p className="truncate text-xs text-zinc-500">{email}</p>
+              <p className="truncate text-xs text-ink-soft">{email}</p>
             </div>
           </div>
 
           <dl className="space-y-2 p-4 text-sm">
             {rows.map((r) => (
               <div key={r.label} className="flex justify-between gap-4">
-                <dt className="text-zinc-500">{r.label}</dt>
-                <dd className="truncate text-right font-medium">{r.value}</dd>
+                <dt className="text-ink-soft">{r.label}</dt>
+                <dd className="truncate text-right font-medium text-ink">{r.value}</dd>
               </div>
             ))}
           </dl>
 
-          <form action={logout} className="border-t border-zinc-200 p-2 dark:border-zinc-800">
-            <button
-              type="submit"
-              role="menuitem"
-              className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-            >
-              로그아웃
-            </button>
-          </form>
+          <div className="border-t border-line p-2">
+            {isAdmin && mode === "work" && (
+              <Link
+                href="/admin"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="mb-1 flex items-center gap-2 rounded-lg bg-admin-50 px-3 py-2 text-sm font-semibold text-admin-600 hover:bg-admin-100 dark:bg-admin-900 dark:text-admin-200 dark:hover:bg-admin-800"
+              >
+                <Icon name="shield" className="size-4" />
+                관리자 모드로 전환
+              </Link>
+            )}
+            {isAdmin && mode === "admin" && team && (
+              <Link
+                href="/"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="mb-1 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-ink-muted hover:bg-sunk"
+              >
+                <Icon name="briefcase" className="size-4" />
+                내 업무로 돌아가기
+              </Link>
+            )}
+            <form action={logout}>
+              <button
+                type="submit"
+                role="menuitem"
+                className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-status-late hover:bg-sunk dark:text-admin-300"
+              >
+                로그아웃
+              </button>
+            </form>
+          </div>
         </div>
       )}
     </div>

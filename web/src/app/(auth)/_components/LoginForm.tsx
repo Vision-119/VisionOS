@@ -47,12 +47,12 @@ export default function LoginForm() {
       <PasswordField icon={LockIcon} id="login-password" name="password" autoComplete="current-password" required placeholder="비밀번호" />
 
       <div className="mt-4 flex items-center justify-between text-sm">
-        <label className="flex cursor-pointer items-center gap-2 text-slate-800">
+        <label className="flex cursor-pointer items-center gap-2 text-ink">
           <input
             type="checkbox"
             checked={remember}
             onChange={(e) => setRemember(e.target.checked)}
-            className="size-[18px] accent-[#1d6f86]"
+            className="size-[18px] accent-brand-700"
           />
           아이디 저장
         </label>
@@ -60,13 +60,13 @@ export default function LoginForm() {
           type="button"
           onClick={() => setShowReset((v) => !v)}
           aria-expanded={showReset}
-          className="text-[#1d6f86] underline underline-offset-2 hover:text-[#155566]"
+          className="text-brand-700 underline underline-offset-2 hover:text-brand-800"
         >
           비밀번호 초기화
         </button>
       </div>
       {showReset && (
-        <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        <p className="mt-2 rounded-lg bg-sunk px-3 py-2 text-xs text-ink-muted">
           비밀번호 초기화는 경영지원팀(내선 305)에 요청해 주세요.
         </p>
       )}

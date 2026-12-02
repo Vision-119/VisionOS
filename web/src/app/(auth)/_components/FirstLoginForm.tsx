@@ -17,7 +17,7 @@ export default function FirstLoginForm({ email }: { email: string }) {
       {/* Lets password managers save the new password under the right account. */}
       <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
 
-      <h2 className="mb-5 font-bold text-slate-900">새 비밀번호 만들기</h2>
+      <h2 className="mb-5 font-bold text-ink">새 비밀번호 만들기</h2>
 
       <label htmlFor="new-password" className={labelClass}>
         새 비밀번호
@@ -49,13 +49,13 @@ export default function FirstLoginForm({ email }: { email: string }) {
 
       <ul aria-label="비밀번호 조건" className="mt-4 grid grid-cols-[2fr_3fr] gap-x-3 gap-y-2 text-[13px] whitespace-nowrap">
         {rules.map((r) => (
-          <li key={r.id} className={`flex items-center gap-2 ${r.ok ? "text-[#1d6f86]" : "text-slate-500"}`}>
+          <li key={r.id} className={`flex items-center gap-2 ${r.ok ? "text-brand-700" : "text-ink-soft"}`}>
             {r.ok ? (
               <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M2 6.5 5 9l5-6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             ) : (
-              <span aria-hidden className="mx-1 size-1 rounded-full bg-[#1d6f86]" />
+              <span aria-hidden className="mx-1 size-1 rounded-full bg-brand-700" />
             )}
             {r.label}
             <span className="sr-only">{r.ok ? "(충족)" : "(미충족)"}</span>

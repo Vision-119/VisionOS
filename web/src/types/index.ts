@@ -21,6 +21,8 @@ export type User = {
   teamId: string | null;
   /** Technical account (e.g. 시스템 관리자) — hidden from the org chart. */
   system?: boolean;
+  /** Test account for checking each department's view (see TEST_ACCOUNTS in lib/db.ts). Hidden from the org chart. */
+  test?: boolean;
 };
 
 export type ProductStatus = "판매중" | "단종";

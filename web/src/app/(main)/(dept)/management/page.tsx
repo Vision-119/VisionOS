@@ -1,6 +1,14 @@
+import { DeptScreen } from "../_components/DeptScreen";
 import { TeamHome } from "../_components/TeamHome";
 
-// /management — 경영지원팀 홈
+// /management — main screen + the team's items and members.
 export default function ManagementPage() {
-  return <TeamHome teamId="management" />;
+  return (
+    <>
+      <DeptScreen teamId="management" screenKey="" />
+      <div className="mt-5">
+        <TeamHome teamId="management" />
+      </div>
+    </>
+  );
 }

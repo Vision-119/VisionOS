@@ -1,28 +1,173 @@
+/* Pretendard (OFL) — Korean UI face with even numerals; dynamic subset loads only the glyphs a page uses. */
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* Dark mode follows the .dark class on <html> (set by the theme toggle / system setting). */
+@custom-variant dark (&:where(.dark, .dark *));
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+/* ───────────── VISION OS 컬러 시스템 v1 ─────────────
+   "큰 면은 조용히, 브랜드 컬러는 '지금 여기'에만."
+   Fixed palettes (brand · gray · admin · status · dept) + semantic tokens that switch in dark mode
+   (surface · ground · ink · line · side-* · accent). Use the semantic ones in components. */
+
+@theme {
+  /* Primary · 브랜드 (#33AAD3 기준) */
+  --color-brand-50: #e8f6fb;
+  --color-brand-100: #d1edf6;
+  --color-brand-200: #a8dcec;
+  --color-brand-300: #7fccdf;
+  --color-brand-400: #58bbd9;
+  --color-brand-500: #33aad3;
+  --color-brand-600: #2e90aa;
+  --color-brand-700: #1d6f88;
+  --color-brand-800: #16566a;
+  --color-brand-900: #0f3a48;
+
+  /* Neutral · 회색 (overrides Tailwind's gray) */
+  --color-gray-50: #f5f8f9;
+  --color-gray-100: #edf3f5;
+  --color-gray-200: #dde6ea;
+  --color-gray-300: #b9cad1;
+  --color-gray-400: #7c929b;
+  --color-gray-500: #5f7782;
+  --color-gray-600: #4d6470;
+  --color-gray-700: #33464f;
+  --color-gray-800: #1f3540;
+  --color-gray-900: #142a33;
+
+  /* Admin · 빨강 (관리자 모드 틀에만) */
+  --color-admin-50: #fdecec;
+  --color-admin-100: #f9d4d4;
+  --color-admin-200: #f2aaaa;
+  --color-admin-300: #e06666;
+  --color-admin-400: #c43a3a;
+  --color-admin-500: #991b1b;
+  --color-admin-600: #7f1d1d;
+  --color-admin-700: #651515;
+  --color-admin-800: #4a1010;
+  --color-admin-900: #3a1414;
+
+  /* Status · 상태 (모양으로도 구분: 점선 · 실선 · 연한 채움 · 채움) */
+  --color-status-request: #5b6474;
+  --color-status-accepted: #1f5fbf;
+  --color-status-progress: #8a5200;
+  --color-status-progress-bg: #fff4dc;
+  --color-status-done: #1e7a46;
+  --color-status-late: #b3261e;
+
+  /* Department · 부서 라벨 (밝은 바탕 + 진한 글자 #142A33) */
+  --color-dept-management: #4fb8ae;
+  --color-dept-tech-sales: #8ea4ec;
+  --color-dept-sales: #a893f2;
+  --color-dept-pr: #d98ad3;
+  --color-dept-production: #a6c26a;
+  --color-dept-rnd: #ee86b3;
+  --color-dept-design: #d49a5e;
+  --color-dept-executive: #9aa1ab;
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Semantic tokens — light 「낮」 */
+:root {
+  --surface: #ffffff;
+  --ground: #f5f8f9;
+  --sunk: #edf3f5;
+  --ink: #142a33;
+  --ink-muted: #4d6470;
+  --ink-soft: #5f7782;
+  --line: #dde6ea;
+  --line-strong: #b9cad1;
+  /* sidebar + "지금 여기" accent (일반 모드) */
+  --side: #ffffff;
+  --side-ink: #4d6470;
+  --side-strong: #142a33;
+  --side-muted: #7c929b;
+  --side-hover: #edf3f5;
+  --side-line: #dde6ea;
+  --side-active: #e8f6fb;
+  --side-active-ink: #1d6f88;
+  --accent: #33aad3;
+  --button: #1d6f88;
+  --button-hover: #16566a;
+  --button-ink: #ffffff;
+}
+
+/* dark 「밤」 */
+.dark {
+  --surface: #1f3540;
+  --ground: #142a33;
+  --sunk: #33464f;
+  --ink: #edf3f5;
+  --ink-muted: #b9cad1;
+  --ink-soft: #7c929b;
+  --line: #33464f;
+  --line-strong: #4d6470;
+  --side: #0f1f26;
+  --side-ink: #b9cad1;
+  --side-strong: #ffffff;
+  --side-muted: #7c929b;
+  --side-hover: #1f3540;
+  --side-line: #1f3540;
+  --side-active: #0f3a48;
+  --side-active-ink: #7fccdf;
+  --accent: #33aad3;
+  --button: #7fccdf;
+  --button-hover: #a8dcec;
+  --button-ink: #142a33;
+}
+
+/* 관리자 모드: 권한이 큰 상태 → 틀 전체가 빨강 (부서 · 상태 · 버튼 색은 그대로) */
+.mode-admin {
+  --side: #991b1b;
+  --side-ink: #fdecec;
+  --side-strong: #ffffff;
+  --side-muted: #f2aaaa;
+  --side-hover: #7f1d1d;
+  --side-line: #7f1d1d;
+  --side-active: #ffffff;
+  --side-active-ink: #991b1b;
+  --accent: #991b1b;
+}
+.dark .mode-admin,
+.dark.mode-admin {
+  --side: #7f1d1d;
+  --side-hover: #651515;
+  --side-line: #651515;
+  --accent: #e06666;
+}
+
+@theme inline {
+  --color-surface: var(--surface);
+  --color-ground: var(--ground);
+  --color-sunk: var(--sunk);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-side: var(--side);
+  --color-side-ink: var(--side-ink);
+  --color-side-strong: var(--side-strong);
+  --color-side-muted: var(--side-muted);
+  --color-side-hover: var(--side-hover);
+  --color-side-line: var(--side-line);
+  --color-side-active: var(--side-active);
+  --color-side-active-ink: var(--side-active-ink);
+  --color-accent: var(--accent);
+  --color-button: var(--button);
+  --color-button-hover: var(--button-hover);
+  --color-button-ink: var(--button-ink);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  /* Korean: break lines between words, not inside them (팀 / 장). */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .sales-dashboard {

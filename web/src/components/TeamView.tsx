@@ -25,31 +25,31 @@ export function TeamView({ teamId, user }: { teamId: string; user: User }) {
                 name="title"
                 required
                 placeholder="새 항목 제목"
-                className="h-10 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 text-sm outline-none focus:border-red-600 dark:border-zinc-700 dark:bg-zinc-900"
+                className="h-10 min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink outline-none focus:border-brand-500"
               />
-              <button type="submit" className="h-10 shrink-0 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700">
+              <button type="submit" className="h-10 shrink-0 rounded-lg bg-button px-4 text-sm font-semibold text-button-ink hover:bg-button-hover">
                 추가
               </button>
             </form>
           )}
 
-          <ul className="mt-4 divide-y divide-zinc-200 dark:divide-zinc-800">
+          <ul className="mt-4 divide-y divide-line">
             {items.map((item) => (
               <li key={item.id} className="flex items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
                   <p className="truncate font-medium">{item.title}</p>
-                  <p className="text-xs text-zinc-500">
+                  <p className="text-xs text-ink-soft">
                     {db.users.byId(item.ownerId)?.name ?? "알 수 없음"} · {item.createdAt}
                   </p>
                 </div>
                 {canManageItem(user, item) && (
                   <form action={deleteItem.bind(null, item.id)}>
-                    <button type="submit" className="text-sm text-zinc-500 hover:text-red-600">삭제</button>
+                    <button type="submit" className="text-sm text-ink-soft hover:text-status-late">삭제</button>
                   </form>
                 )}
               </li>
             ))}
-            {items.length === 0 && <li className="py-3 text-sm text-zinc-500">항목이 없습니다.</li>}
+            {items.length === 0 && <li className="py-3 text-sm text-ink-soft">항목이 없습니다.</li>}
           </ul>
         </section>
 
@@ -59,9 +59,9 @@ export function TeamView({ teamId, user }: { teamId: string; user: User }) {
             {members.map((m) => (
               <li key={m.id} className="flex justify-between gap-2">
                 <span>
-                  {m.name} <span className="text-zinc-500">{m.title}</span>
+                  {m.name} <span className="text-ink-soft">{m.title}</span>
                 </span>
-                <span className="text-zinc-500">
+                <span className="text-ink-soft">
                   {m.ext && `☎ ${m.ext} · `}
                   {ROLE_LABEL[m.role]}
                 </span>
@@ -81,10 +81,10 @@ export function TeamCards({ teams, basePath }: { teams: Team[]; basePath?: strin
       {teams.map((team) => {
         const parent = getTeam(team.parentId ?? null);
         return (
-          <Link key={team.id} href={basePath ? `${basePath}/${team.id}` : deptHref(team.id)} className={`${cardClass} transition-colors hover:border-red-600`}>
-            {parent && <p className="text-xs text-zinc-500">{parent.name}</p>}
+          <Link key={team.id} href={basePath ? `${basePath}/${team.id}` : deptHref(team.id)} className={`${cardClass} transition-colors hover:border-brand-500`}>
+            {parent && <p className="text-xs text-ink-soft">{parent.name}</p>}
             <h3 className="font-semibold">{team.name}</h3>
-            <p className="mt-2 text-sm text-zinc-500">
+            <p className="mt-2 text-sm text-ink-soft">
               구성원 {db.users.inTeam(team.id).length}명 · 항목 {db.items.inTeam(team.id).length}건
             </p>
           </Link>

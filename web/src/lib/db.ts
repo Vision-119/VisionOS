@@ -86,6 +86,36 @@ for (const b of BUILT_IN_STAFF) {
   if (!rows.some((r) => r.email?.toLowerCase() === b.email)) rows.push(b);
 }
 
+// Test accounts for checking each department's view: an admin, the 영업본부 head, and a
+// 팀장 + 팀원 per team. They sign in with DEMO_PASSWORD and skip the first-login step.
+// On automatically in development; elsewhere only with TEST_ACCOUNTS=on (never by default,
+// because anyone who knows the address and DEMO_PASSWORD could sign in).
+export const TEST_ACCOUNTS_ENABLED = process.env.TEST_ACCOUNTS
+  ? process.env.TEST_ACCOUNTS === "on"
+  : !IS_PRODUCTION;
+
+const TEST_DOMAIN = "vos.test";
+const testRow = (local: string, name: string, title: string, role: User["role"], teamId: string | null): StaffRow => ({
+  name,
+  title,
+  email: `test-${local}@${TEST_DOMAIN}`,
+  ext: "",
+  role,
+  teamId,
+  test: true,
+});
+
+const TEST_STAFF: StaffRow[] = [
+  testRow("admin", "테스트 관리자", "관리자", "admin", null),
+  testRow("sales-head", "테스트 본부장", "본부장", "leader", "sales"),
+  ...MEMBER_TEAMS.flatMap((t) => [
+    testRow(`${t.id}-leader`, `${t.name} 팀장`, "팀장", "leader", t.id),
+    testRow(`${t.id}-member`, `${t.name} 팀원`, "사원", "member", t.id),
+  ]),
+];
+
+if (TEST_ACCOUNTS_ENABLED) rows.push(...TEST_STAFF);
+
 const users: User[] = rows
   .filter((r) => r.email)
   .map((r) => ({

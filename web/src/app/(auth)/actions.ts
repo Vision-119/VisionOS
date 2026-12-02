@@ -35,8 +35,15 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     redirect("/");
   }
 
-  // No password chosen yet: the temporary password only unlocks the first-login page.
   if (password !== DEMO_PASSWORD) return fail;
+
+  // Test accounts go straight in (they exist only when TEST_ACCOUNTS is enabled).
+  if (user.test) {
+    jar.set(SESSION_COOKIE, encodeSession(user.id), SESSION_COOKIE_OPTIONS);
+    redirect("/");
+  }
+
+  // No password chosen yet: the temporary password only unlocks the first-login page.
   jar.set(PENDING_COOKIE, encodePending(user.id), PENDING_COOKIE_OPTIONS);
   redirect("/first-login");
 }
