@@ -7,38 +7,65 @@ import { MEMBER_TEAMS } from "./org";
 // replace with the backend API.
 //
 // Real staff come from (first match wins):
-//   1. STAFF_JSON env var — the contents of staff.json, raw JSON or base64. Use this in
-//      production, where the git-ignored file isn't deployed.
+//   1. STAFF_JSON env var — the contents of staff.json, raw JSON or base64. Use this on
+//      Vercel / Docker, where the git-ignored file isn't deployed.
 //   2. data/staff.json (git-ignored: personal data) — local development.
-// Without either, the fake data/staff.example.json is used.
+// Otherwise: in development the fake data/staff.example.json; in production NOBODY but
+// BUILT_IN_STAFF — the example list has a known admin account that the shared temporary
+// password would unlock.
+// A broken STAFF_JSON is logged and skipped instead of crashing the build/server.
 
 export const DEMO_PASSWORD = "1234";
 
 const STAFF_FILE = path.join(process.cwd(), "data", "staff.json");
 const EXAMPLE_FILE = path.join(process.cwd(), "data", "staff.example.json");
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
 
 type StaffRow = Omit<User, "id">;
 
+/** Parses STAFF_JSON, forgiving common paste mistakes (wrapping quotes, line breaks in base64, BOM). */
+function parseStaffJson(value: string): StaffRow[] {
+  let raw = value.trim().replace(/^﻿/, "");
+  if (/^(["'])[\s\S]*\1$/.test(raw)) raw = raw.slice(1, -1).trim();
+  const text = raw.startsWith("[")
+    ? raw
+    : Buffer.from(raw.replace(/\s+/g, ""), "base64").toString("utf8").replace(/^﻿/, "");
+  const parsed: unknown = JSON.parse(text);
+  if (!Array.isArray(parsed)) throw new Error("not a JSON array");
+  return parsed as StaffRow[];
+}
+
 function loadStaffFromEnv(): StaffRow[] | null {
-  const raw = process.env.STAFF_JSON?.trim();
-  if (!raw) return null;
-  const text = raw.startsWith("[") ? raw : Buffer.from(raw, "base64").toString("utf8");
+  const value = process.env.STAFF_JSON;
+  if (!value?.trim()) return null;
   try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error("STAFF_JSON is not valid JSON (or base64-encoded JSON)");
+    return parseStaffJson(value);
+  } catch (err) {
+    // Never print the value itself: it's personal data.
+    console.error(
+      `[db] STAFF_JSON is set but can't be read (${(err as Error).message}; ${value.length} chars). ` +
+        `Re-copy it with: [Convert]::ToBase64String([IO.File]::ReadAllBytes("data/staff.json"))`,
+    );
+    return null;
   }
 }
 
 const envRows = loadStaffFromEnv();
+const hasStaffFile = existsSync(STAFF_FILE);
 
-export const USING_EXAMPLE_STAFF = !envRows && !existsSync(STAFF_FILE);
+/** True only in development without a real staff list (drives the demo hint on the login page). */
+export const USING_EXAMPLE_STAFF = !envRows && !hasStaffFile && !IS_PRODUCTION;
 
 const rows: StaffRow[] =
-  envRows ?? JSON.parse(readFileSync(USING_EXAMPLE_STAFF ? EXAMPLE_FILE : STAFF_FILE, "utf8"));
+  envRows ??
+  (hasStaffFile
+    ? JSON.parse(readFileSync(STAFF_FILE, "utf8"))
+    : USING_EXAMPLE_STAFF
+      ? JSON.parse(readFileSync(EXAMPLE_FILE, "utf8"))
+      : []);
 
-if (USING_EXAMPLE_STAFF && process.env.NODE_ENV === "production") {
-  console.warn("[db] STAFF_JSON not set and data/staff.json missing — using example staff; real users can't sign in.");
+if (!envRows && !hasStaffFile && IS_PRODUCTION) {
+  console.warn("[db] No staff list (STAFF_JSON missing or unreadable) — only built-in accounts can sign in.");
 }
 
 // Accounts that must always be able to sign in, even when the staff directory
