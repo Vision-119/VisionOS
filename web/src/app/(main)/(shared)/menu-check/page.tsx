@@ -29,7 +29,7 @@ async function Table() {
       />
       <Card>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-160 text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-ink-soft">
                 <th className="py-2.5 pr-3 font-medium">부서</th>

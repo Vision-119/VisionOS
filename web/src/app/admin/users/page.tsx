@@ -8,7 +8,7 @@ import { canManageOrg } from "../../../lib/permissions";
 import type { Role } from "../../../types";
 import { updateUser } from "../actions";
 
-export const metadata: Metadata = { title: "사용자 관리 | Vision119" };
+export const metadata: Metadata = { title: "사용자 관리 | Vision119 OS" };
 
 const selectClass = "h-9 rounded-lg border border-zinc-300 bg-white px-2 text-sm dark:border-zinc-700 dark:bg-zinc-900";
 
@@ -22,7 +22,7 @@ async function UsersContent() {
       <p className="mt-1 text-zinc-500">사용자 권한과 소속 팀을 관리합니다.</p>
 
       <section className={`${cardClass} mt-8 overflow-x-auto`}>
-        <table className="w-full min-w-[560px] text-sm">
+        <table className="w-full min-w-140 text-sm">
           <thead className="text-left text-zinc-500">
             <tr>
               <th className="pb-2 font-medium">이름</th>

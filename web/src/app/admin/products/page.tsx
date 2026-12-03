@@ -7,7 +7,7 @@ import { canManageOrg } from "../../../lib/permissions";
 import { deleteProduct, setProductStatus } from "./actions";
 import ProductForm from "./ProductForm";
 
-export const metadata: Metadata = { title: "제품 관리 | Vision119" };
+export const metadata: Metadata = { title: "제품 관리 | Vision119 OS" };
 
 async function ProductsContent() {
   const user = await requireUser();
@@ -29,7 +29,7 @@ async function ProductsContent() {
       </section>
 
       <section className={`${cardClass} mt-6 overflow-x-auto`}>
-        <table className="w-full min-w-[640px] text-sm">
+        <table className="w-full min-w-160 text-sm">
           <thead className="text-left text-zinc-500">
             <tr>
               <th className="pb-2 font-medium">제품명</th>

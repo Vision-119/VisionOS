@@ -52,7 +52,7 @@ export default function LoginForm() {
             type="checkbox"
             checked={remember}
             onChange={(e) => setRemember(e.target.checked)}
-            className="size-[18px] accent-brand-700"
+            className="size-4.5 accent-brand-700"
           />
           아이디 저장
         </label>

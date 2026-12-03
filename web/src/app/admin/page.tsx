@@ -8,7 +8,7 @@ import { MEMBER_TEAMS } from "../../lib/org";
 import { buildOrgChart } from "../../lib/orgChart";
 import { canManageOrg } from "../../lib/permissions";
 
-export const metadata: Metadata = { title: "관리자 | Vision119" };
+export const metadata: Metadata = { title: "관리자 | Vision119 OS" };
 
 async function AdminHome() {
   const user = await requireUser();

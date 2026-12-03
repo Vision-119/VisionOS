@@ -53,9 +53,11 @@ const PATHS: Record<IconName, string> = {
   log: "M12 8v4l3 2M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z",
   eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
+  // Sidebar close: rounded panel, left column line, chevron pointing left.
+  panel: "M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM9 3v18M16 9l-3 3 3 3",
 };
 
-export function Icon({ name, className = "size-[18px]" }: { name: IconName; className?: string }) {
+export function Icon({ name, className = "size-4.5" }: { name: IconName; className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"

@@ -42,7 +42,7 @@ async function Home() {
       : "오늘 나를 기다리는 일이 없습니다.";
 
   return (
-    <div className="mx-auto max-w-[1200px]">
+    <div className="mx-auto max-w-300">
       <header className="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div className="min-w-0">
           <p className="text-[13px] text-ink-soft tabular-nums">

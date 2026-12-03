@@ -3,6 +3,7 @@ import Planned from "../_components/Planned";
 
 export const metadata: Metadata = { title: "전사 현황 | Vision119 OS" };
 
+// /overview — 전사 현황. In the sidebar for 관리자 only (others see 일정 there).
 export default function OverviewPage() {
   return (
     <Planned

@@ -10,7 +10,7 @@ export type IconName =
   | "search" | "bell" | "moon" | "sun" | "menu" | "close" | "chevron" | "briefcase" | "doc" | "truck" | "gov"
   | "handshake" | "package" | "wrench" | "camera" | "clipboard" | "history" | "palette" | "hash" | "rule"
   | "book" | "mail" | "users" | "wallet" | "receipt" | "coin" | "alarm" | "id" | "flask" | "plug" | "badge"
-  | "target" | "shield" | "key" | "server" | "template" | "undo" | "log" | "eye" | "lock";
+  | "target" | "shield" | "key" | "server" | "template" | "undo" | "log" | "eye" | "lock" | "panel";
 
 export type Screen = {
   /** URL segment under the department ("" = the department's main page). */
@@ -31,8 +31,14 @@ export type NavLink = { href: string; label: string; icon: IconName; adminOnly?:
 export const COMMON_TOP: NavLink[] = [
   { href: "/", label: "홈", icon: "home" },
   { href: "/requests", label: "요청함", icon: "inbox" },
-  { href: "/overview", label: "전사 현황", icon: "chart" },
+  { href: "/schedule", label: "일정", icon: "calendar" },
 ];
+
+/** 관리자 sees 전사 현황 in place of 일정 (everyone else sees 일정). */
+const OVERVIEW: NavLink = { href: "/overview", label: "전사 현황", icon: "chart" };
+
+export const topLinks = (isAdmin: boolean): NavLink[] =>
+  isAdmin ? COMMON_TOP.map((l) => (l.href === "/schedule" ? OVERVIEW : l)) : COMMON_TOP;
 
 /** Bottom of the sidebar — same for everyone, except `adminOnly` items (관리자 only). */
 export const COMMON_BOTTOM: NavLink[] = [

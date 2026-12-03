@@ -39,7 +39,7 @@ export default function ShareMatrix({ teamId, rows, targets, canEdit }: { teamId
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] border-collapse text-sm">
+        <table className="w-full min-w-180 border-collapse text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs text-ink-soft">
               <th scope="col" className="py-2.5 pr-3 font-medium">화면</th>
@@ -75,7 +75,7 @@ export default function ShareMatrix({ teamId, rows, targets, canEdit }: { teamId
                               disabled={!canEdit}
                               onChange={(e) => set([id], e.target.checked)}
                               aria-label={`${r.label} → ${t.name}`}
-                              className="size-[18px] accent-brand-700 disabled:opacity-60"
+                              className="size-4.5 accent-brand-700 disabled:opacity-60"
                             />
                           </td>
                         );

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { bottomLinks, COMMON_TOP, TEAM_DOT, type IconName, type NavLink } from "../../lib/menu";
+import { bottomLinks, TEAM_DOT, topLinks as commonTop, type IconName, type NavLink } from "../../lib/menu";
 import ProfileMenu from "../ProfileMenu";
 import { Icon } from "./Icon";
 
@@ -107,17 +107,25 @@ function ThemeToggle() {
   );
 }
 
-function CollapseToggle({ collapsed }: { collapsed: boolean }) {
+/*
+ * Sidebar open/close:
+ * - open  → a panel button inside the sidebar, before the logo, closes it
+ * - closed → the sidebar is gone and a ☰ button at the left of the top bar opens it
+ * On phones the sidebar is a drawer: ☰ opens it, the panel button inside closes it.
+ */
+const isDesktop = () => window.matchMedia("(min-width: 768px)").matches;
+
+/** ☰ in the top bar: shown on desktop only while the sidebar is closed; always on phones. */
+function MenuButton({ collapsed, onOpenDrawer }: { collapsed: boolean; onOpenDrawer: () => void }) {
   return (
     <button
       type="button"
-      onClick={() => setCollapsed(!collapsed)}
-      aria-label={collapsed ? "메뉴 펼치기" : "메뉴 접기"}
-      aria-expanded={!collapsed}
-      title={collapsed ? "펼치기" : "접기"}
-      className={railButton}
+      onClick={() => (isDesktop() ? setCollapsed(false) : onOpenDrawer())}
+      aria-label="사이드바 열기"
+      title="사이드바 열기"
+      className={`rounded-lg p-2 text-ink-muted transition-colors hover:bg-sunk hover:text-ink ${collapsed ? "" : "md:hidden"}`}
     >
-      <Icon name="chevron" className={`size-4 transition-transform ${collapsed ? "" : "rotate-180"}`} />
+      <Icon name="menu" className="size-5" />
     </button>
   );
 }
@@ -126,14 +134,15 @@ function Sidebar({
   data,
   pathname,
   collapsed = false,
-  inDrawer = false,
   onNavigate,
+  onClose,
 }: {
   data: ShellData;
   pathname: string;
   collapsed?: boolean;
-  inDrawer?: boolean;
   onNavigate?: () => void;
+  /** Closes the sidebar (desktop) or the drawer (phone). */
+  onClose: () => void;
 }) {
   const admin = data.mode === "admin";
   const dept = currentDept(pathname, data.depts);
@@ -144,7 +153,7 @@ function Sidebar({
   const adminSection = admin ? data.adminLinks : [];
   const bottom = bottomLinks(data.user.isAdmin);
 
-  const topLinks: SideLink[] = COMMON_TOP;
+  const topLinks: SideLink[] = commonTop(data.user.isAdmin);
   const all = [
     ...topLinks,
     ...adminSection,
@@ -180,7 +189,9 @@ function Sidebar({
         </Link>
         <div className={`flex gap-1.5 ${collapsed ? "flex-col" : ""}`}>
           <ThemeToggle />
-          {!inDrawer && <CollapseToggle collapsed={collapsed} />}
+          <button type="button" onClick={onClose} aria-label="사이드바 닫기" title="사이드바 닫기" className={railButton}>
+            <Icon name="panel" className="size-4" />
+          </button>
         </div>
       </div>
 
@@ -337,7 +348,7 @@ function SearchBox({ links }: { links: { href: string; label: string; group: str
   return (
     <div className="relative hidden w-full max-w-md sm:block">
       <label className="flex h-11 items-center gap-2.5 rounded-xl border border-line-strong bg-surface px-3.5 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20">
-        <Icon name="search" className="size-[18px] text-ink-soft" />
+        <Icon name="search" className="size-4.5 text-ink-soft" />
         <span className="sr-only">검색</span>
         <input
           ref={ref}
@@ -440,11 +451,11 @@ export default function ShellFrame({ data, children }: { data: ShellData; childr
           ? bottom
           : pathname.startsWith("/shared/")
             ? []
-            : COMMON_TOP;
+            : commonTop(data.user.isAdmin);
 
   const searchLinks = useMemo(
     () => [
-      ...[...COMMON_TOP, ...bottomLinks(data.user.isAdmin)].map((l) => ({ ...l, group: "공통" })),
+      ...[...commonTop(data.user.isAdmin), ...bottomLinks(data.user.isAdmin)].map((l) => ({ ...l, group: "공통" })),
       ...Object.values(data.depts).flatMap((d) => d.links.map((l) => ({ ...l, group: d.name }))),
       ...data.received.map((r) => ({ href: r.href, label: r.label, icon: "eye" as const, group: `${r.teamName} 공유` })),
       ...(data.user.isAdmin ? data.adminLinks.map((l) => ({ ...l, group: "관리자" })) : []),
@@ -454,32 +465,23 @@ export default function ShellFrame({ data, children }: { data: ShellData; childr
 
   return (
     <div className={`flex min-h-screen ${data.mode === "admin" ? "mode-admin" : ""}`}>
-      <aside
-        className={`sticky top-0 hidden h-screen shrink-0 border-r border-side-line bg-side transition-[width] duration-200 md:block ${collapsed ? "w-[72px]" : "w-64"}`}
-      >
-        <Sidebar data={data} pathname={pathname} collapsed={collapsed} />
+      <aside className={`sticky top-0 hidden h-screen w-64 shrink-0 border-r border-side-line bg-side ${collapsed ? "" : "md:block"}`}>
+        <Sidebar data={data} pathname={pathname} onClose={() => setCollapsed(true)} />
       </aside>
 
       {drawer && (
         <div className="fixed inset-0 z-50 md:hidden">
           <button type="button" aria-label="메뉴 닫기" className="absolute inset-0 bg-black/50" onClick={() => setDrawer(false)} />
           <aside className="absolute inset-y-0 left-0 w-72 bg-side shadow-xl">
-            <Sidebar data={data} pathname={pathname} inDrawer onNavigate={() => setDrawer(false)} />
+            <Sidebar data={data} pathname={pathname} onNavigate={() => setDrawer(false)} onClose={() => setDrawer(false)} />
           </aside>
         </div>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col bg-ground">
         <header className="sticky top-0 z-30 border-b border-line bg-surface">
-          <div className="flex h-16 items-center gap-4 px-4 sm:px-6">
-            <button
-              type="button"
-              aria-label="메뉴 열기"
-              onClick={() => setDrawer(true)}
-              className="rounded-lg p-1.5 text-ink-muted hover:bg-sunk md:hidden"
-            >
-              <Icon name="menu" className="size-5" />
-            </button>
+          <div className="flex h-16 items-center gap-4 pr-4 pl-3 sm:pr-6">
+            <MenuButton collapsed={collapsed} onOpenDrawer={() => setDrawer(true)} />
             <Tabs links={tabs} otherHrefs={dept ? [dept.links[0].href] : []} pathname={pathname} />
             <SearchBox links={searchLinks} />
             <div className="flex shrink-0 items-center gap-2">

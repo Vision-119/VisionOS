@@ -4,7 +4,7 @@ import { NoAccess } from "../../../../components/AppHeader";
 import { Icon } from "../../../../components/shell/Icon";
 import { Card, Loading, PageHeader, Pill } from "../../../../components/ui";
 import { requireUser } from "../../../../lib/auth";
-import { COMMON_BOTTOM, COMMON_TOP, DEPT_SCREENS, TEAM_DOT, teamName } from "../../../../lib/menu";
+import { COMMON_BOTTOM, COMMON_TOP, DEPT_SCREENS, TEAM_DOT, teamName, topLinks } from "../../../../lib/menu";
 import { ORG } from "../../../../lib/org";
 import { isAdmin } from "../../../../lib/permissions";
 
@@ -24,7 +24,7 @@ async function Tree() {
       <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
         <Card title="공통 메뉴" className="self-start">
           <ul className="space-y-2 text-sm">
-            {[...COMMON_TOP, ...COMMON_BOTTOM].map((l) => (
+            {[...COMMON_TOP, ...topLinks(true).filter((l) => !COMMON_TOP.includes(l)), ...COMMON_BOTTOM].map((l) => (
               <li key={l.href} className="flex items-center gap-2.5 text-ink">
                 <Icon name={l.icon} className="size-4 text-ink-soft" />
                 {l.label}
