@@ -32,6 +32,10 @@ export function NewProjectForm() {
   async function onPdf(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.type !== "application/pdf" || file.size > 20 * 1024 * 1024) {
+      setNote({ text: "20MB 이하의 PDF 파일만 읽을 수 있습니다. 직접 입력하세요.", scanned: false });
+      return;
+    }
     setNote({ text: "PDF를 읽는 중…", scanned: false });
     try {
       const text = await pdfText(file); // 브라우저 안에서만 읽음 (서버로 올리지 않음)

@@ -66,6 +66,39 @@ describe("POST /api/sync/folders", () => {
     expect(mocked).not.toHaveBeenCalled();
   });
 
+  it("413 for a streamed body without Content-Length", async () => {
+    const chunk = new Uint8Array(1024 * 1024);
+    let n = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (n++ < 7) c.enqueue(chunk);
+        else c.close();
+      },
+    });
+    const r = new Request("http://localhost/api/sync/folders", {
+      method: "POST",
+      body: stream,
+      duplex: "half",
+      headers: { authorization: `Bearer ${TOKEN}` },
+    } as RequestInit);
+    expect((await POST(r)).status).toBe(413);
+    expect(mocked).not.toHaveBeenCalled();
+  });
+
+  it("400 for malformed items, repo not called", async () => {
+    const bad = (items: unknown[]) => POST(req({ body: JSON.stringify({ ...body, items }) }));
+    expect((await bad([null])).status).toBe(400);
+    expect((await bad([{ ...body.items[0], type: "zzz" }])).status).toBe(400);
+    expect((await bad([{ ...body.items[0], subs: [1] }])).status).toBe(400);
+    expect((await bad([{ ...body.items[0], path: "x".repeat(1001) }])).status).toBe(400);
+    expect(mocked).not.toHaveBeenCalled();
+  });
+
+  it("accepts lowercase bearer", async () => {
+    mocked.mockResolvedValue({ skipped: true, linked: 0, candidates: 0, created: 0, missing: 0 });
+    expect((await POST(req({ auth: `bearer ${TOKEN}` }))).status).toBe(200);
+  });
+
   it("500 with generic error for other failures", async () => {
     mocked.mockRejectedValue(new Error("connection refused secret-detail"));
     const res = await POST(req());
