@@ -30,3 +30,10 @@ export const canManageItem = (user: User, item: Item) =>
   isAdmin(user) || item.ownerId === user.id || (user.role === "leader" && inOwnScope(user, item.teamId));
 
 export const canManageOrg = isAdmin;
+
+/** 영업본부 and its sub-teams (or admin) may write to the 영업본부 현황판. */
+export const canWriteSales = (user: Pick<User, "role" | "teamId">) => {
+  if (user.role === "admin") return true;
+  const team = getTeam(user.teamId);
+  return !!team && (team.id === "sales" || team.parentId === "sales");
+};
