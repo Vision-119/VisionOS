@@ -31,7 +31,9 @@ ALTER TABLE project
   ADD COLUMN client_contact jsonb,
   ADD COLUMN candidate_path text;
 
-ALTER TABLE project ADD CONSTRAINT project_nas_path_uq UNIQUE (nas_path);
+-- 삭제된 사업은 폴더를 쥐지 않는다 (부분 유일 색인)
+CREATE UNIQUE INDEX project_nas_path_uq ON project (nas_path)
+  WHERE nas_path IS NOT NULL AND deleted_at IS NULL;
 
 CREATE UNIQUE INDEX project_contract_no_uq ON project (contract_no)
   WHERE contract_no IS NOT NULL AND deleted_at IS NULL;

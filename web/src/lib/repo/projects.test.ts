@@ -217,4 +217,46 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
     expect(after).toMatchObject({ folderLink: "linked", candidatePath: null });
     expect(after?.nasPath).toContain("07. 후보 사업");
   });
+  const folderItem = (name: string, id?: string): ZPayload["items"][number] => ({
+    path: `Z:/02.영업본부/2026년/A. 납품/가상시청-${RUN}/${name}`,
+    name,
+    num: name.slice(0, 2),
+    type: "nap",
+    client: "가상시청",
+    subs: [],
+    ...(id ? { vosProjectId: id } : {}),
+  });
+
+  it("marker onto a folder held by another project releases that project (no unique clash)", async () => {
+    const f = folderItem("01. 충돌 사업");
+    await applyFolderSync({ ok: true, at: "2099-02-01T01:00:00Z", items: [f] }, db);
+    const P = (await listProjects(db)).find((x) => x.nasPath === f.path);
+    if (!P) throw new Error("P not created");
+    const W = await createProject({ ...base, contractNo: cno() }, actor, db);
+    if (!W.ok) throw new Error("create failed");
+
+    const res = await applyFolderSync({ ok: true, at: "2099-02-01T02:00:00Z", items: [folderItem("01. 충돌 사업", W.id)] }, db);
+    expect(res.skipped).toBe(false);
+    expect(await getProject(W.id, db)).toMatchObject({ folderLink: "linked", nasPath: f.path });
+    const p = await getProject(P.id, db);
+    expect(p).toMatchObject({ folderLink: "pending", nasPath: null });
+    expect(p?.events.some((e) => e.kind === "folder_changed")).toBe(true);
+  });
+
+  it("two projects swapping folders in one sync both succeed", async () => {
+    const a = folderItem("01. 사업 가");
+    const b = folderItem("02. 사업 나");
+    await applyFolderSync({ ok: true, at: "2099-02-02T01:00:00Z", items: [a, b] }, db);
+    const all = await listProjects(db);
+    const A = all.find((x) => x.nasPath === a.path);
+    const B = all.find((x) => x.nasPath === b.path);
+    if (!A || !B) throw new Error("not created");
+    const res = await applyFolderSync(
+      { ok: true, at: "2099-02-02T02:00:00Z", items: [folderItem("01. 사업 가", B.id), folderItem("02. 사업 나", A.id)] },
+      db,
+    );
+    expect(res.skipped).toBe(false);
+    expect((await getProject(A.id, db))?.nasPath).toBe(b.path);
+    expect((await getProject(B.id, db))?.nasPath).toBe(a.path);
+  });
 });

@@ -194,7 +194,9 @@ export function planSync(
 
   // 1. 표식(vosProjectId)
   for (const p of projects) {
-    const it = items.find((i) => !used.has(i) && i.vosProjectId === p.id);
+    const cands = items.filter((i) => !used.has(i) && i.vosProjectId === p.id);
+    // 폴더를 복사하면 표식도 따라간다 → 원래 경로의 것을 먼저 고른다.
+    const it = (p.nasPath && cands.find((i) => zN(i.path) === zN(p.nasPath as string))) || cands[0];
     if (it) link(p, it, "marker");
   }
 

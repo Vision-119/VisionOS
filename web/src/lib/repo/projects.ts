@@ -379,9 +379,24 @@ function schemaState(item: ZItem, existing: Row | null, existingInfo: Row) {
   return { status, stage: st.status === "lead" ? 0 : st.stage, info };
 }
 
+/** 같은 폴더(nas_path)를 쥐고 있는 다른 사업의 연결을 풀어 둔다 (유일 색인 충돌로 동기화 전체가 실패하는 것을 막음). */
+async function releasePath(path: string, keepId: string | null, db: Db): Promise<void> {
+  const rows = await q(
+    db,
+    `UPDATE project SET nas_path = NULL, folder_link = 'pending', updated_at = now()
+      WHERE nas_path = $1 AND ($2::uuid IS NULL OR id <> $2::uuid) AND deleted_at IS NULL
+      RETURNING id`,
+    [path, keepId],
+  );
+  for (const r of rows) {
+    await addEvent(r.id as string, "folder_changed", null, { by: "sync", changes: ["폴더가 다른 사업에 연결되어 연결을 해제함"] }, db);
+  }
+}
+
 async function applyLink(a: Extract<SyncAction, { kind: "link" }>, db: Db): Promise<void> {
   const cur = (await q(db, "SELECT folder_link, nas_path, stage, status, basic_info FROM project WHERE id = $1 FOR UPDATE", [a.projectId]))[0];
   if (!cur) return;
+  await releasePath(a.item.path, a.projectId, db);
   const wasLinked = cur.folder_link === "linked";
   const lastEv = wasLinked ? await lastFolderEvent(a.projectId, db) : null;
   const next = schemaState(a.item, cur, cur.basic_info ?? {});
@@ -427,6 +442,7 @@ async function applyCreate(a: Extract<SyncAction, { kind: "create" }>, year: num
   const clientId = a.item.client.trim() ? await findOrCreateOrg(a.item.client.trim(), db) : null;
   const company = await q(db, "SELECT id FROM company WHERE code = 'VISION'");
   const { biz_type, case_code } = toSchema(a.item.type);
+  await releasePath(a.item.path, null, db);
   const rows = await q(
     db,
     `INSERT INTO project (company_id, name, year, biz_type, case_code, client_org_id, stage, status, basic_info,

@@ -84,6 +84,8 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return json({ error: "invalid payload" }, 400);
 
+  if (typeof (payload as { ok?: unknown }).ok !== "boolean") return json({ error: "invalid payload" }, 400);
+
   if (!itemsOk((payload as { items?: unknown }).items)) return json({ error: "invalid items" }, 400);
 
   try {

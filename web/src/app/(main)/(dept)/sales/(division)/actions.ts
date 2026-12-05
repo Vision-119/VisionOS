@@ -22,7 +22,7 @@ export async function addCommentAction(projectId: string, _prev: ActionState, fo
   try {
     await addComment(projectId, text, { email: user.email, name: user.name });
   } catch (e) {
-    console.error("[sales] addComment", e);
+    console.error("[sales] addComment failed", (e as { name?: string })?.name, (e as { code?: string })?.code);
     return { error: "저장하지 못했습니다. 잠시 뒤 다시 시도하세요." };
   }
   revalidatePath(`/sales/projects/${projectId}`);
@@ -37,7 +37,7 @@ export async function linkCandidateAction(projectId: string): Promise<ActionStat
   try {
     await linkCandidate(projectId, { email: user.email, name: user.name });
   } catch (e) {
-    console.error("[sales] linkCandidate", e);
+    console.error("[sales] linkCandidate failed", (e as { name?: string })?.name, (e as { code?: string })?.code);
     return { error: "연결하지 못했습니다. 연결 후보가 이미 처리됐는지 확인하세요." };
   }
   revalidatePath(`/sales/projects/${projectId}`);
@@ -88,7 +88,7 @@ export async function createProjectAction(_prev: ActionState, form: FormData): P
       { email: user.email, name: user.name },
     );
   } catch (e) {
-    console.error("[sales] createProject", e);
+    console.error("[sales] createProject failed", (e as { name?: string })?.name, (e as { code?: string })?.code);
     return { error: "저장하지 못했습니다. 잠시 뒤 다시 시도하세요." };
   }
   if (!result.ok) return { error: "이미 등록된 계약번호입니다." };

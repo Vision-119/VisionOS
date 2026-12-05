@@ -51,6 +51,14 @@ describe("planSync", () => {
     expect(actions.find((x) => x.kind === "create")).toMatchObject({ item: { path: a.path } });
   });
 
+  it("copied folder carrying the same marker: original path wins, copy becomes create", () => {
+    const orig = item({ name: "03. 가상 사업", num: "03", vosProjectId: "p1" });
+    const copy = item({ name: "03. 가상 사업 - 복사본", num: "03", vosProjectId: "p1" });
+    const actions = run([proj({ id: "p1", folderLink: "linked", nasPath: orig.path })], [copy, orig]);
+    expect(actions.filter((x) => x.kind === "link")).toEqual([{ kind: "link", projectId: "p1", item: orig, by: "marker", changes: [] }]);
+    expect(actions.find((x) => x.kind === "create")).toMatchObject({ item: { path: copy.path } });
+  });
+
   it("path match keeps link", () => {
     const a = item({ name: "03. 가상 사업", num: "03" });
     const actions = run([proj({ id: "p1", folderLink: "linked", nasPath: a.path })], [a]);

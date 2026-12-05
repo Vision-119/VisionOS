@@ -55,6 +55,12 @@ describe("POST /api/sync/folders", () => {
     expect(await res.json()).toEqual({ error: "empty payload" });
   });
 
+  it('400 for non-boolean ok ("false" string)', async () => {
+    const res = await POST(req({ body: JSON.stringify({ ok: "false", at: "2026-12-05T00:00:00Z", items: body.items }) }));
+    expect(res.status).toBe(400);
+    expect(mocked).not.toHaveBeenCalled();
+  });
+
   it("400 for invalid at", async () => {
     mocked.mockRejectedValue(new Error("invalid at"));
     expect((await POST(req())).status).toBe(400);
