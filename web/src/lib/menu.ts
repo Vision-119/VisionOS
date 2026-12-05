@@ -66,7 +66,7 @@ export const DEPT_SCREENS: Record<string, Screen[]> = {
   ],
   sales: [
     { key: "", label: "사업 현황판", icon: "briefcase", features: ["진행·멈춘 사업", "단계별 파이프라인"], shareable: true, built: true },
-    { key: "projects", label: "사업", icon: "doc", features: ["목록", "상세 (기본정보 · 단계 · 서류 · 폴더 · 이력 · 요청)", "+ 새 사업"], shareable: true },
+    { key: "projects/new", label: "새 사업 등록", icon: "doc", features: ["분납서 자동 채우기", "폴더 대기 등록"], built: true },
     { key: "documents", label: "서류 생성", icon: "clipboard", features: ["착수계", "출고요청서", "납품계", "준공계", "대금청구 세트"] },
     { key: "calendar", label: "납기·출고 캘린더", icon: "truck", features: ["납기", "출고"], shareable: true },
     { key: "procurement", label: "조달", icon: "gov", features: ["납품요구 수신함", "MAS/식별번호", "만료 알림"], shareable: true },
