@@ -18,6 +18,8 @@ export type ZPayload = { ok: boolean; at: string; count?: number; items: ZItem[]
 export type KnownProject = {
   id: string;
   nasPath: string | null;
+  /** 후보(candidate)로 제안했던 폴더 경로 */
+  candidatePath: string | null;
   folderLink: "pending" | "linked" | "candidate";
   contractNo: string | null;
   client: string;
@@ -50,25 +52,26 @@ export const zPar = (s: string | null | undefined): string => {
 
 /** 원문 경로의 마지막 폴더 이름 */
 export const zLast = (s: string | null | undefined): string => {
-  const t = String(s ?? "").replace(/[\\/]+$/, "");
+  const t = String(s ?? "").normalize("NFC").replace(/[\\/]+$/, "");
   return t.slice(Math.max(t.lastIndexOf("\\"), t.lastIndexOf("/")) + 1);
 };
 
 /** 폴더 이름 앞의 번호 ("03. 사업" → "03") */
-export const zNum = (n: string | null | undefined): string => (String(n ?? "").match(/^(\d+)\.\s*/) ?? [])[1] ?? "";
+export const zNum = (n: string | null | undefined): string => (String(n ?? "").normalize("NFC").match(/^(\d+)\.\s*/) ?? [])[1] ?? "";
 
 const ZSUF = /_(정산완료|입금완료|계약취소|완료|인수인계)(\([^)]*\))?$/;
 
 /** 번호와 상태 꼬리표를 뺀 이름 */
 export const zBase = (n: string | null | undefined): string =>
   String(n ?? "")
+    .normalize("NFC")
     .replace(/^\d+\.\s*/, "")
     .replace(ZSUF, "")
     .trim();
 
 /** 상태 꼬리표 ("x_정산완료(261103)" → "정산완료(261103)") */
 export const zSuf = (n: string | null | undefined): string => {
-  const m = String(n ?? "").match(ZSUF);
+  const m = String(n ?? "").normalize("NFC").match(ZSUF);
   return m ? m[0].slice(1) : "";
 };
 
@@ -139,20 +142,44 @@ function diffChanges(nasPath: string | null, it: ZItem): string[] {
 }
 
 /** 이번 Z: 폴더 목록을 알려진 사업에 어떻게 반영할지 계획 */
+const nfc = (s: string | null | undefined): string => String(s ?? "").normalize("NFC");
+
 export function planSync(
-  projects: KnownProject[],
-  payload: ZPayload,
+  rawProjects: KnownProject[],
+  rawPayload: ZPayload,
   lastAt: string | null,
 ): { skip: true } | { skip: false; actions: SyncAction[] } {
-  if (!payload || !payload.ok || !Array.isArray(payload.items) || payload.items.length === 0) {
+  if (!rawPayload || !rawPayload.ok || !Array.isArray(rawPayload.items) || rawPayload.items.length === 0) {
     throw new Error("empty payload");
   }
-  if (lastAt !== null && new Date(payload.at).getTime() <= new Date(lastAt).getTime()) {
+  const atMs = Date.parse(rawPayload.at);
+  if (Number.isNaN(atMs)) throw new Error("invalid at");
+  if (lastAt !== null && atMs <= Date.parse(lastAt)) {
     return { skip: true };
   }
 
+  // 이름·경로는 한 번만 NFC로 맞춰 둠 (macOS/NAS에서 NFD로 올 수 있음)
+  const projects: KnownProject[] = rawProjects.map((p) => ({
+    ...p,
+    nasPath: p.nasPath === null ? null : nfc(p.nasPath),
+    candidatePath: p.candidatePath == null ? null : nfc(p.candidatePath),
+    client: nfc(p.client),
+    name: nfc(p.name),
+    contractNo: p.contractNo === null ? null : nfc(p.contractNo),
+  }));
+  const normItem = (i: ZItem): ZItem => ({
+    ...i,
+    path: nfc(i.path),
+    name: nfc(i.name),
+    num: nfc(i.num),
+    client: nfc(i.client),
+    ...(i.dept !== undefined ? { dept: nfc(i.dept) } : {}),
+    ...(i.suffix !== undefined ? { suffix: nfc(i.suffix) } : {}),
+    ...(i.subs !== undefined ? { subs: i.subs.map(nfc) } : {}),
+  });
+
   // 999로 시작하는 번호 폴더는 제외 폴더
-  const items = payload.items.filter((i) => !String(i.num ?? "").startsWith("999"));
+  const items = rawPayload.items.map(normItem).filter((i) => !i.num.startsWith("999"));
   const used = new Set<ZItem>();
   const matched = new Set<string>(); // 이미 이번 실행에서 처리된 사업 id
   const actions: SyncAction[] = [];
@@ -186,18 +213,43 @@ export function planSync(
     if (!num) continue;
     const par = zPar(p.nasPath);
     const c = items.filter((i) => !used.has(i) && i.num === num && zPar(i.path) === par);
+    // 주의: 이름이 바뀐 폴더의 번호를 같은 상위 폴더의 새 폴더가 쓰면 그쪽에 연결될 수 있음 (artifact와 동일)
     if (c.length === 1) link(p, c[0], "moved");
   }
 
-  // 4. 대기(pending) 사업의 후보: 계약번호 포함 또는 거래처+이름 일치 (자동 연결 안 함)
+  // 3b. 다른 상위 폴더로 옮겨진 경우: 이름(번호·꼬리표 뺀 것)이 같고 양쪽 모두 하나뿐일 때
+  const baseKey = (path: string) => zKey(zLast(path));
   for (const p of projects) {
-    if (matched.has(p.id) || p.folderLink !== "pending") continue;
+    if (matched.has(p.id) || !p.nasPath) continue;
+    const k = baseKey(p.nasPath);
+    if (!k) continue;
+    const sameProj = projects.filter((q) => !matched.has(q.id) && q.nasPath && baseKey(q.nasPath) === k);
+    const c = items.filter((i) => !used.has(i) && baseKey(i.path) === k);
+    if (sameProj.length === 1 && c.length === 1) link(p, c[0], "moved");
+  }
+
+  // 4a. 이미 후보로 제안한 폴더가 그대로 있으면 같은 후보를 다시 냄 (새 사업 중복 생성 방지)
+  for (const p of projects) {
+    if (matched.has(p.id) || p.folderLink !== "candidate" || !p.candidatePath) continue;
+    const k = zN(p.candidatePath);
+    const it = items.find((i) => !used.has(i) && zN(i.path) === k);
+    if (it) {
+      used.add(it);
+      matched.add(p.id);
+      actions.push({ kind: "candidate", projectId: p.id, item: it });
+    }
+  }
+
+  // 4. 연결 안 된(pending·candidate) 사업의 후보: 계약번호 포함 또는 거래처+이름 일치 (자동 연결 안 함)
+  for (const p of projects) {
+    if (matched.has(p.id) || p.folderLink === "linked") continue;
     const pk = zKey(p.client + p.name);
-    const it = items.find(
-      (i) =>
-        !used.has(i) &&
-        ((p.contractNo ? i.name.includes(p.contractNo) : false) || zKey(i.client + zBase(i.name)) === pk),
-    );
+    const cn = (p.contractNo ?? "").trim();
+    const it = items.find((i) => {
+      if (used.has(i)) return false;
+      if (cn.length >= 6 && i.name.includes(cn)) return true;
+      return pk !== "" && zKey(i.client + zBase(i.name)) === pk;
+    });
     if (it) {
       used.add(it);
       matched.add(p.id);

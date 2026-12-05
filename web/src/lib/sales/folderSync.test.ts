@@ -21,6 +21,7 @@ const item = (over: Partial<ZItem> & { name: string }): ZItem => ({
 
 const proj = (over: Partial<KnownProject> & { id: string }): KnownProject => ({
   nasPath: null,
+  candidatePath: null,
   folderLink: "pending",
   contractNo: null,
   client: "가상시청",
@@ -65,11 +66,77 @@ describe("planSync", () => {
     expect((actions[0] as { changes: string[] }).changes).toContain("이름 변경");
   });
 
-  it("reports 상태 and 위치 이동 changes", () => {
+  it("reports 상태 change", () => {
     const old = `${P}/03. 가상 사업`;
-    const a = item({ name: "03. 가상 사업_정산완료(261103)", num: "03", suffix: "정산완료(261103)", path: `${P}/03. 가상 사업_정산완료(261103)` });
+    const a = item({ name: "03. 가상 사업_정산완료(261103)", num: "03", suffix: "정산완료(261103)" });
     const actions = run([proj({ id: "p1", folderLink: "linked", nasPath: old })], [a]);
     expect((actions[0] as { changes: string[] }).changes).toEqual(["상태 정산완료(261103)"]);
+  });
+
+  it("reports 위치 이동 when the folder moved to another parent", () => {
+    const old = `${P}/03. 가상 사업`;
+    const a = item({ name: "03. 가상 사업", num: "03", path: "Z:/02.영업본부/다른시청/03. 가상 사업" });
+    const actions = run([proj({ id: "p1", folderLink: "linked", nasPath: old })], [a]);
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ kind: "link", by: "moved" });
+    expect((actions[0] as { changes: string[] }).changes).toContain("위치 이동");
+  });
+
+  it("two items with the same base name do not move-link", () => {
+    const old = `${P}/03. 가상 사업`;
+    const a = item({ name: "03. 가상 사업", num: "03", path: "Z:/02.영업본부/갑/03. 가상 사업" });
+    const b = item({ name: "04. 가상 사업", num: "04", path: "Z:/02.영업본부/을/04. 가상 사업" });
+    const actions = run([proj({ id: "p1", folderLink: "linked", nasPath: old })], [a, b]);
+    expect(actions.some((x) => x.kind === "link")).toBe(false);
+  });
+
+  it("two projects with the same base name do not move-link", () => {
+    const a = item({ name: "03. 가상 사업", num: "03", path: "Z:/02.영업본부/갑/03. 가상 사업" });
+    const actions = run(
+      [
+        proj({ id: "p1", folderLink: "linked", nasPath: `${P}/03. 가상 사업` }),
+        proj({ id: "p2", folderLink: "linked", nasPath: `${P}/09. 가상 사업` }),
+      ],
+      [a],
+    );
+    expect(actions.some((x) => x.kind === "link")).toBe(false);
+  });
+
+  it("candidate project with the same folder stays candidate (no create), twice", () => {
+    const a = item({ name: "05. 완전 다른 이름", num: "05" });
+    const p = proj({ id: "p1", folderLink: "candidate", candidatePath: a.path.replace("/", "\\") });
+    for (let n = 0; n < 2; n++) {
+      expect(run([p], [a]).map((x) => x.kind)).toEqual(["candidate"]);
+    }
+  });
+
+  it("candidate project without its candidate folder joins step 4 like pending", () => {
+    const a = item({ name: "05. 가상 사업", num: "05" });
+    const actions = run([proj({ id: "p1", folderLink: "candidate", candidatePath: `${P}/없는 폴더` })], [a]);
+    expect(actions).toEqual([{ kind: "candidate", projectId: "p1", item: a }]);
+  });
+
+  it("NFD name/client still yields candidate", () => {
+    const a = item({ name: "05. 가상 사업".normalize("NFD"), num: "05", client: "가상시청".normalize("NFD") });
+    const actions = run([proj({ id: "p1", name: "가상 사업" })], [a]);
+    expect(actions.map((x) => x.kind)).toEqual(["candidate"]);
+  });
+
+  it("empty client+name does not candidate an empty-client item", () => {
+    const a = item({ name: "06.", num: "06", client: "" });
+    const actions = run([proj({ id: "p1", client: "", name: "" })], [a]);
+    expect(actions.map((x) => x.kind)).toEqual(["create"]);
+  });
+
+  it("blank or short contractNo does not match", () => {
+    const a = item({ name: "07. 다른 사업 AB-1", num: "07", client: "다른곳" });
+    expect(run([proj({ id: "p1", contractNo: " " })], [a]).map((x) => x.kind)).toEqual(["create"]);
+    expect(run([proj({ id: "p1", contractNo: "AB-1" })], [a]).map((x) => x.kind)).toEqual(["create"]);
+    expect(run([proj({ id: "p1", contractNo: " 가상-2026-1 " })], [item({ name: "07. 가상-2026-1", num: "07", client: "다른곳" })]).map((x) => x.kind)).toEqual(["candidate"]);
+  });
+
+  it("unparseable at is rejected", () => {
+    expect(() => planSync([], payload([item({ name: "07. a", num: "07" })], "garbage"), "2026-12-05T10:00:00Z")).toThrow("invalid at");
   });
 
   it("contract number match only proposes candidate", () => {
@@ -131,7 +198,7 @@ describe("planSync", () => {
     const a = item({ name: "03. 가상 사업", num: "03" });
     const nasPath = `Z:\\02.영업본부\\가상시청\\03. 가상 사업`.normalize("NFD");
     const actions = run([proj({ id: "p1", folderLink: "linked", nasPath })], [a]);
-    expect(actions[0]).toMatchObject({ kind: "link", by: "path" });
+    expect(actions[0]).toMatchObject({ kind: "link", by: "path", changes: [] });
   });
 
   it("ambiguous number does not link", () => {
