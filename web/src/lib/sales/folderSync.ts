@@ -141,9 +141,9 @@ function diffChanges(nasPath: string | null, it: ZItem): string[] {
   return ch;
 }
 
-/** 이번 Z: 폴더 목록을 알려진 사업에 어떻게 반영할지 계획 */
 const nfc = (s: string | null | undefined): string => String(s ?? "").normalize("NFC");
 
+/** 이번 Z: 폴더 목록을 알려진 사업에 어떻게 반영할지 계획 */
 export function planSync(
   rawProjects: KnownProject[],
   rawPayload: ZPayload,
@@ -217,17 +217,6 @@ export function planSync(
     if (c.length === 1) link(p, c[0], "moved");
   }
 
-  // 3b. 다른 상위 폴더로 옮겨진 경우: 이름(번호·꼬리표 뺀 것)이 같고 양쪽 모두 하나뿐일 때
-  const baseKey = (path: string) => zKey(zLast(path));
-  for (const p of projects) {
-    if (matched.has(p.id) || !p.nasPath) continue;
-    const k = baseKey(p.nasPath);
-    if (!k) continue;
-    const sameProj = projects.filter((q) => !matched.has(q.id) && q.nasPath && baseKey(q.nasPath) === k);
-    const c = items.filter((i) => !used.has(i) && baseKey(i.path) === k);
-    if (sameProj.length === 1 && c.length === 1) link(p, c[0], "moved");
-  }
-
   // 4a. 이미 후보로 제안한 폴더가 그대로 있으면 같은 후보를 다시 냄 (새 사업 중복 생성 방지)
   for (const p of projects) {
     if (matched.has(p.id) || p.folderLink !== "candidate" || !p.candidatePath) continue;
@@ -255,6 +244,19 @@ export function planSync(
       matched.add(p.id);
       actions.push({ kind: "candidate", projectId: p.id, item: it });
     }
+  }
+
+  // 3b. 다른 상위 폴더로 옮겨진 경우: 이름(번호·꼬리표 뺀 것)이 같고 양쪽 모두 하나뿐일 때
+  const baseKey = (path: string) => zKey(zLast(path));
+  for (const p of projects) {
+    if (matched.has(p.id) || !p.nasPath) continue;
+    const k = baseKey(p.nasPath);
+    if (!k) continue;
+    const sameProj = projects.filter((q) => !matched.has(q.id) && q.nasPath && baseKey(q.nasPath) === k);
+    const c = items.filter((i) => !used.has(i) && baseKey(i.path) === k);
+    // 같은 이름의 대기·후보 사업이 있으면 그쪽 후보 제안이 우선 (다른 거래처 폴더를 가져가지 않음)
+    const openSame = projects.some((q) => q.folderLink !== "linked" && zKey(q.name) === k);
+    if (sameProj.length === 1 && c.length === 1 && !openSame) link(p, c[0], "moved");
   }
 
   // 5. 나머지는 새 사업

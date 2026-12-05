@@ -102,9 +102,23 @@ describe("planSync", () => {
     expect(actions.some((x) => x.kind === "link")).toBe(false);
   });
 
+  it("cross-parent move does not steal a folder that a pending project should get as candidate", () => {
+    const a = item({ name: "01. CCTV 유지보수", num: "01", client: "B시청", path: "Z:/02.영업본부/B시청/01. CCTV 유지보수" });
+    const actions = run(
+      [
+        proj({ id: "p1", folderLink: "linked", client: "A시청", name: "CCTV 유지보수", nasPath: "Z:/02.영업본부/A시청/04. CCTV 유지보수" }),
+        proj({ id: "p2", folderLink: "pending", client: "B시청", name: "CCTV 유지보수" }),
+      ],
+      [a],
+    );
+    expect(actions.some((x) => x.kind === "link")).toBe(false);
+    expect(actions).toContainEqual({ kind: "candidate", projectId: "p2", item: a });
+    expect(actions).toContainEqual({ kind: "missing", projectId: "p1" });
+  });
+
   it("candidate project with the same folder stays candidate (no create), twice", () => {
     const a = item({ name: "05. 완전 다른 이름", num: "05" });
-    const p = proj({ id: "p1", folderLink: "candidate", candidatePath: a.path.replace("/", "\\") });
+    const p = proj({ id: "p1", folderLink: "candidate", candidatePath: a.path.split("/").join("\\") });
     for (let n = 0; n < 2; n++) {
       expect(run([p], [a]).map((x) => x.kind)).toEqual(["candidate"]);
     }
