@@ -1,3 +1,4 @@
+// TEMP(D24): Spring Boot API 생기면 이 파일만 fetch(API_INTERNAL_URL)로 교체
 // 사업(project) 저장소 — SQL 은 이 파일에만 둔다. 모든 쿼리는 매개변수 방식.
 // 원가·수수료·단가·마진·급여 값은 읽지도 기록하지도 않는다.
 import { Pool } from "pg";
@@ -108,6 +109,13 @@ function stableStringify(v: unknown): string {
   }
   return JSON.stringify(v) ?? "null";
 }
+
+/** 한국 시간 기준 연도 (서버가 UTC 여도 연말·연초에 어긋나지 않게) */
+const seoulYear = (d: Date = new Date()): number =>
+  Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric" }).format(d));
+
+/** 동기화 직렬화용 advisory lock 키 (임의 상수) */
+const SYNC_LOCK_KEY = "7420220001";
 
 const iso = (v: unknown): string => (v instanceof Date ? v.toISOString() : String(v));
 
@@ -261,7 +269,7 @@ export async function createProject(
       const clientId = input.client.trim() ? await findOrCreateOrg(input.client.trim(), tx) : null;
       const company = await q(tx, "SELECT id FROM company WHERE code = 'VISION'");
       const { biz_type, case_code } = toSchema(input.type);
-      const year = input.contractDate ? Number(input.contractDate.slice(0, 4)) : new Date().getFullYear();
+      const year = input.contractDate ? Number(input.contractDate.slice(0, 4)) : seoulYear();
       const info: Row = {};
       if (input.lead) info.lead = true;
       if (input.contractor) info.contractor = input.contractor;
@@ -292,7 +300,8 @@ export async function createProject(
       return { ok: true as const, id };
     });
   } catch (e) {
-    if (e instanceof DuplicateContractNo || (e as { code?: string }).code === "23505") {
+    const pe = e as { code?: string; constraint?: string };
+    if (e instanceof DuplicateContractNo || (pe.code === "23505" && pe.constraint === "project_contract_no_uq")) {
       return { ok: false, error: "duplicate_contract_no" };
     }
     throw e;
@@ -365,7 +374,8 @@ function schemaState(item: ZItem, existing: Row | null, existingInfo: Row) {
   if (item.dept !== undefined) info.dept = item.dept;
   if (st.status === "lead") info.lead = true;
   else delete info.lead;
-  const status = st.status === "done" ? "done" : existing?.status === "delayed" ? "delayed" : "open";
+  const keep = existing?.status === "delayed" || existing?.status === "dropped" ? (existing.status as string) : "open";
+  const status = st.status === "done" ? "done" : keep;
   return { status, stage: st.status === "lead" ? 0 : st.stage, info };
 }
 
@@ -434,15 +444,17 @@ async function applyMissing(a: Extract<SyncAction, { kind: "missing" }>, db: Db)
 }
 
 export async function applyFolderSync(payload: ZPayload, db: Db = pool): Promise<SyncResult> {
-  const last = await q(db, "SELECT last_at FROM sync_state WHERE source = 'z'");
-  const lastAt = last.length ? iso(last[0].last_at) : null;
-  const known = await loadKnown(db);
-  const plan = planSync(known, payload, lastAt); // 빈 payload·잘못된 at 은 여기서 던짐
-  if (plan.skip) return { skipped: true, linked: 0, candidates: 0, created: 0, missing: 0 };
+  return withTx(db, async (tx) => {
+    // 겹치는 요청을 한 줄로 세운다 (트랜잭션이 끝나면 자동으로 풀림). 읽기·계획·쓰기 모두 잠금 안에서 한다.
+    await q(tx, "SELECT pg_advisory_xact_lock($1)", [SYNC_LOCK_KEY]);
+    const last = await q(tx, "SELECT last_at FROM sync_state WHERE source = 'z'");
+    const lastAt = last.length ? iso(last[0].last_at) : null;
+    const known = await loadKnown(tx);
+    const plan = planSync(known, payload, lastAt); // 빈 payload·잘못된 at 은 여기서 던짐 (쓴 것 없음)
+    if (plan.skip) return { skipped: true, linked: 0, candidates: 0, created: 0, missing: 0 };
 
-  const result: SyncResult = { skipped: false, linked: 0, candidates: 0, created: 0, missing: 0 };
-  const year = new Date(payload.at).getFullYear();
-  await withTx(db, async (tx) => {
+    const result: SyncResult = { skipped: false, linked: 0, candidates: 0, created: 0, missing: 0 };
+    const year = seoulYear(new Date(payload.at));
     for (const a of plan.actions) {
       if (a.kind === "link") {
         await applyLink(a, tx);
@@ -461,10 +473,11 @@ export async function applyFolderSync(payload: ZPayload, db: Db = pool): Promise
     await q(
       tx,
       `INSERT INTO sync_state (source, last_at) VALUES ('z', $1)
-       ON CONFLICT (source) DO UPDATE SET last_at = EXCLUDED.last_at`,
+       ON CONFLICT (source) DO UPDATE SET last_at = EXCLUDED.last_at
+         WHERE sync_state.last_at < EXCLUDED.last_at`,
       [payload.at],
     );
     await audit(null, "sync", "project", null, { linked: result.linked, candidates: result.candidates, created: result.created, missing: result.missing }, tx);
+    return result;
   });
-  return result;
 }

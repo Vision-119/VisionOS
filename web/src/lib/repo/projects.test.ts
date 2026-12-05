@@ -30,8 +30,13 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
     await db.end();
   });
 
+  // 이미 커밋된 실제 감사 기록과 섞이지 않도록, 테스트 시작 시점의 최대 id 이후만 센다.
+  let auditFloor = 0;
+  beforeEach(async () => {
+    auditFloor = Number((await db.query("SELECT COALESCE(max(id), 0) AS m FROM audit_log")).rows[0].m);
+  });
   const auditCount = async (action: string) =>
-    Number((await db.query("SELECT count(*) AS n FROM audit_log WHERE action = $1", [action])).rows[0].n);
+    Number((await db.query("SELECT count(*) AS n FROM audit_log WHERE action = $1 AND id > $2", [action, auditFloor])).rows[0].n);
 
   it("create -> list shows it as pending", async () => {
     const r = await createProject(base, actor, db);
@@ -108,7 +113,7 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
   it("sync with marker links the project and sets stage", async () => {
     const r = await createProject(base, actor, db);
     if (!r.ok) throw new Error("create failed");
-    const res = await applyFolderSync(payload(r.id, "2026-12-05T01:00:00Z"), db);
+    const res = await applyFolderSync(payload(r.id, "2099-01-01T01:00:00Z"), db);
     expect(res).toMatchObject({ skipped: false, linked: 1 });
     const d = await getProject(r.id, db);
     expect(d).toMatchObject({ folderLink: "linked", stage: 1, docsDone: 2 });
@@ -120,7 +125,7 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
   it("same payload twice is skipped and adds no events", async () => {
     const r = await createProject(base, actor, db);
     if (!r.ok) throw new Error("create failed");
-    const p = payload(r.id, "2026-12-05T02:00:00Z");
+    const p = payload(r.id, "2099-01-01T02:00:00Z");
     await applyFolderSync(p, db);
     const before = (await getProject(r.id, db))?.events.length;
     const res = await applyFolderSync(p, db);
@@ -129,12 +134,27 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
     expect(await auditCount("sync")).toBe(1);
   });
 
+  it("an older payload after a newer one is skipped and last_at stays", async () => {
+    const r = await createProject(base, actor, db);
+    if (!r.ok) throw new Error("create failed");
+    await applyFolderSync(payload(r.id, "2099-01-01T10:00:00Z"), db);
+    const res = await applyFolderSync(payload(r.id, "2099-01-01T09:00:00Z"), db);
+    expect(res.skipped).toBe(true);
+    const last = await db.query("SELECT last_at FROM sync_state WHERE source = 'z'");
+    expect(new Date(last.rows[0].last_at).toISOString()).toBe("2099-01-01T10:00:00.000Z");
+  });
+
+  it("an invalid payload writes nothing", async () => {
+    await expect(applyFolderSync({ ok: true, at: "2099-01-01T11:00:00Z", items: [] }, db)).rejects.toThrow("empty payload");
+    expect(await auditCount("sync")).toBe(0);
+  });
+
   it("a newer payload with unchanged state adds no event", async () => {
     const r = await createProject(base, actor, db);
     if (!r.ok) throw new Error("create failed");
-    await applyFolderSync(payload(r.id, "2026-12-05T03:00:00Z"), db);
+    await applyFolderSync(payload(r.id, "2099-01-01T03:00:00Z"), db);
     const before = (await getProject(r.id, db))?.events.length;
-    const res = await applyFolderSync(payload(r.id, "2026-12-05T03:05:00Z"), db);
+    const res = await applyFolderSync(payload(r.id, "2099-01-01T03:05:00Z"), db);
     expect(res.skipped).toBe(false);
     expect((await getProject(r.id, db))?.events.length).toBe(before);
   });
@@ -142,8 +162,8 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
   it("a changed folder records folder_changed", async () => {
     const r = await createProject(base, actor, db);
     if (!r.ok) throw new Error("create failed");
-    await applyFolderSync(payload(r.id, "2026-12-05T04:00:00Z"), db);
-    const p2 = payload(r.id, "2026-12-05T04:05:00Z");
+    await applyFolderSync(payload(r.id, "2099-01-01T04:00:00Z"), db);
+    const p2 = payload(r.id, "2099-01-01T04:05:00Z");
     p2.items[0].suffix = "정산완료(261205)";
     await applyFolderSync(p2, db);
     const d = await getProject(r.id, db);
@@ -156,17 +176,17 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
     const mk = await createProject({ ...base, contractNo: "TEST-0003" }, actor, db);
     if (!mk.ok) throw new Error("create failed");
     // sync 1: links mk
-    await applyFolderSync(payload(mk.id, "2026-12-05T05:00:00Z"), db);
+    await applyFolderSync(payload(mk.id, "2099-01-01T05:00:00Z"), db);
     // sync 2: other folder only -> mk missing, new project created
     const other: ZPayload = {
       ok: true,
-      at: "2026-12-05T05:05:00Z",
+      at: "2099-01-01T05:05:00Z",
       items: [{ path: "Z:/02.영업본부/2026년/A. 납품/가상군청/05. 새 사업", name: "05. 새 사업", num: "05", type: "nap", client: "가상군청" }],
     };
     const r2 = await applyFolderSync(other, db);
     expect(r2.created).toBe(1);
     expect(r2.missing).toBeGreaterThanOrEqual(1);
-    other.at = "2026-12-05T05:10:00Z";
+    other.at = "2099-01-01T05:10:00Z";
     await applyFolderSync(other, db);
     const d = await getProject(mk.id, db);
     expect(d?.events.filter((e) => e.kind === "folder_missing").length).toBe(1);
@@ -178,7 +198,7 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
     if (!pend.ok) throw new Error("create failed");
     const cand: ZPayload = {
       ok: true,
-      at: "2026-12-05T05:20:00Z",
+      at: "2099-01-01T05:20:00Z",
       items: [
         ...other.items,
         { path: "Z:/02.영업본부/2026년/A. 납품/가상시청/07. 후보 사업", name: "07. 후보 사업", num: "07", type: "nap", client: "가상시청" },
