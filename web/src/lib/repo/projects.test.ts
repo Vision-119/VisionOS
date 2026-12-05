@@ -1,0 +1,195 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  addComment,
+  applyFolderSync,
+  createProject,
+  ensureAppUser,
+  getProject,
+  linkCandidate,
+  listProjects,
+  type Actor,
+  type NewProject,
+} from "./projects";
+import type { ZPayload } from "../sales/folderSync";
+
+const URL = process.env.TEST_DATABASE_URL;
+const actor: Actor = { email: "test-sales-leader@vos.test", name: "홍길동" };
+
+const base: NewProject = { type: "nap", lead: false, client: "가상시청", name: "테스트 사업", contractNo: "TEST-0001" };
+
+describe.skipIf(!URL)("projects repository (DB)", () => {
+  let db: Client;
+  beforeEach(async () => {
+    db = new Client({ connectionString: URL });
+    await db.connect();
+    await db.query("BEGIN");
+  });
+  afterEach(async () => {
+    await db.query("ROLLBACK");
+    await db.end();
+  });
+
+  const auditCount = async (action: string) =>
+    Number((await db.query("SELECT count(*) AS n FROM audit_log WHERE action = $1", [action])).rows[0].n);
+
+  it("create -> list shows it as pending", async () => {
+    const r = await createProject(base, actor, db);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const row = (await listProjects(db)).find((p) => p.id === r.id);
+    expect(row).toMatchObject({ name: "테스트 사업", client: "가상시청", type: "nap", status: "run", stage: 0, folderLink: "pending", nasPath: null });
+    expect(row?.docsTotal).toBe(7);
+    expect(row?.docsDone).toBe(0);
+  });
+
+  it("lead flag is stored in basic_info and uses lead stages", async () => {
+    const r = await createProject({ ...base, lead: true, contractNo: "TEST-0002" }, actor, db);
+    if (!r.ok) throw new Error("create failed");
+    const row = (await listProjects(db)).find((p) => p.id === r.id);
+    expect(row?.status).toBe("lead");
+    const raw = await db.query("SELECT status, stage, basic_info FROM project WHERE id = $1", [r.id]);
+    expect(raw.rows[0]).toMatchObject({ status: "open", stage: 0 });
+    expect(raw.rows[0].basic_info.lead).toBe(true);
+  });
+
+  it("rejects duplicate contract_no", async () => {
+    expect((await createProject(base, actor, db)).ok).toBe(true);
+    const again = await createProject({ ...base, name: "다른 사업" }, actor, db);
+    expect(again).toEqual({ ok: false, error: "duplicate_contract_no" });
+  });
+
+  it("comment appears in getProject().events", async () => {
+    const r = await createProject(base, actor, db);
+    if (!r.ok) throw new Error("create failed");
+    await addComment(r.id, "확인했습니다", actor, db);
+    const d = await getProject(r.id, db);
+    const ev = d?.events.find((e) => e.kind === "comment");
+    expect(ev).toMatchObject({ text: "확인했습니다", actor: "홍길동" });
+  });
+
+  it("getProject returns null for unknown id", async () => {
+    expect(await getProject("00000000-0000-0000-0000-000000000000", db)).toBeNull();
+  });
+
+  it("every write leaves an audit_log row with the actor's app_user.id", async () => {
+    const r = await createProject(base, actor, db);
+    if (!r.ok) throw new Error("create failed");
+    await addComment(r.id, "메모", actor, db);
+    const uid = await ensureAppUser(actor, db);
+    const rows = (await db.query("SELECT action, user_id, target_id FROM audit_log WHERE target_id = $1", [r.id])).rows;
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    expect(rows.every((x) => x.user_id === uid)).toBe(true);
+  });
+
+  it("ensureAppUser twice returns the same id", async () => {
+    const a = await ensureAppUser(actor, db);
+    const b = await ensureAppUser({ ...actor, name: "홍길동2" }, db);
+    expect(a).toBe(b);
+  });
+
+  const payload = (id: string, at: string): ZPayload => ({
+    ok: true,
+    at,
+    items: [
+      {
+        path: "Z:/02.영업본부/2026년/A. 납품/가상시청/01. 테스트 사업",
+        name: "01. 테스트 사업",
+        num: "01",
+        type: "nap",
+        client: "가상시청",
+        dept: "가상과",
+        subs: ["01. 견적서", "02. 발주서"],
+        vosProjectId: id,
+      },
+    ],
+  });
+
+  it("sync with marker links the project and sets stage", async () => {
+    const r = await createProject(base, actor, db);
+    if (!r.ok) throw new Error("create failed");
+    const res = await applyFolderSync(payload(r.id, "2026-12-05T01:00:00Z"), db);
+    expect(res).toMatchObject({ skipped: false, linked: 1 });
+    const d = await getProject(r.id, db);
+    expect(d).toMatchObject({ folderLink: "linked", stage: 1, docsDone: 2 });
+    expect(d?.nasPath).toContain("테스트 사업");
+    expect(d?.events.some((e) => e.kind === "folder_linked")).toBe(true);
+    expect(await auditCount("sync")).toBe(1);
+  });
+
+  it("same payload twice is skipped and adds no events", async () => {
+    const r = await createProject(base, actor, db);
+    if (!r.ok) throw new Error("create failed");
+    const p = payload(r.id, "2026-12-05T02:00:00Z");
+    await applyFolderSync(p, db);
+    const before = (await getProject(r.id, db))?.events.length;
+    const res = await applyFolderSync(p, db);
+    expect(res.skipped).toBe(true);
+    expect((await getProject(r.id, db))?.events.length).toBe(before);
+    expect(await auditCount("sync")).toBe(1);
+  });
+
+  it("a newer payload with unchanged state adds no event", async () => {
+    const r = await createProject(base, actor, db);
+    if (!r.ok) throw new Error("create failed");
+    await applyFolderSync(payload(r.id, "2026-12-05T03:00:00Z"), db);
+    const before = (await getProject(r.id, db))?.events.length;
+    const res = await applyFolderSync(payload(r.id, "2026-12-05T03:05:00Z"), db);
+    expect(res.skipped).toBe(false);
+    expect((await getProject(r.id, db))?.events.length).toBe(before);
+  });
+
+  it("a changed folder records folder_changed", async () => {
+    const r = await createProject(base, actor, db);
+    if (!r.ok) throw new Error("create failed");
+    await applyFolderSync(payload(r.id, "2026-12-05T04:00:00Z"), db);
+    const p2 = payload(r.id, "2026-12-05T04:05:00Z");
+    p2.items[0].suffix = "정산완료(261205)";
+    await applyFolderSync(p2, db);
+    const d = await getProject(r.id, db);
+    expect(d?.status).toBe("done");
+    expect(d?.tag).toBe("정산완료(261205)");
+    expect(d?.events.some((e) => e.kind === "folder_changed")).toBe(true);
+  });
+
+  it("unknown folder creates a project; missing is recorded once; candidate can be linked", async () => {
+    const mk = await createProject({ ...base, contractNo: "TEST-0003" }, actor, db);
+    if (!mk.ok) throw new Error("create failed");
+    // sync 1: links mk
+    await applyFolderSync(payload(mk.id, "2026-12-05T05:00:00Z"), db);
+    // sync 2: other folder only -> mk missing, new project created
+    const other: ZPayload = {
+      ok: true,
+      at: "2026-12-05T05:05:00Z",
+      items: [{ path: "Z:/02.영업본부/2026년/A. 납품/가상군청/05. 새 사업", name: "05. 새 사업", num: "05", type: "nap", client: "가상군청" }],
+    };
+    const r2 = await applyFolderSync(other, db);
+    expect(r2.created).toBe(1);
+    expect(r2.missing).toBeGreaterThanOrEqual(1);
+    other.at = "2026-12-05T05:10:00Z";
+    await applyFolderSync(other, db);
+    const d = await getProject(mk.id, db);
+    expect(d?.events.filter((e) => e.kind === "folder_missing").length).toBe(1);
+    const created = (await listProjects(db)).find((p) => p.name === "새 사업");
+    expect(created).toMatchObject({ client: "가상군청", folderLink: "linked" });
+
+    // candidate: pending project whose client+name match a folder with no marker
+    const pend = await createProject({ ...base, name: "후보 사업", contractNo: "TEST-0004" }, actor, db);
+    if (!pend.ok) throw new Error("create failed");
+    const cand: ZPayload = {
+      ok: true,
+      at: "2026-12-05T05:20:00Z",
+      items: [
+        ...other.items,
+        { path: "Z:/02.영업본부/2026년/A. 납품/가상시청/07. 후보 사업", name: "07. 후보 사업", num: "07", type: "nap", client: "가상시청" },
+      ],
+    };
+    const r3 = await applyFolderSync(cand, db);
+    expect(r3.candidates).toBe(1);
+    expect((await getProject(pend.id, db))?.folderLink).toBe("candidate");
+    await linkCandidate(pend.id, actor, db);
+    const after = await getProject(pend.id, db);
+    expect(after).toMatchObject({ folderLink: "linked", candidatePath: null });
+    expect(after?.nasPath).toContain("07. 후보 사업");
+  });
+});

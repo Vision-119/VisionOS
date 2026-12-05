@@ -33,6 +33,11 @@ docker compose up -d --build         # https://localhost
 docker compose run --rm flyway migrate
 ```
 
+## 화면에서 DB를 쓸 때 (`web/.env.local`, 키 이름만 — 값은 git·채팅에 올리지 않음)
+- `DATABASE_URL` — web 이 접속할 Postgres 주소 (vos_app 계정)
+- `SYNC_TOKEN` — Z: 폴더 동기화 요청 인증 토큰
+- `TEST_DATABASE_URL` — DB 시험용 주소 (없으면 DB 시험은 건너뜀). 시험은 트랜잭션 안에서 돌고 되돌려진다.
+
 ## 규칙
 - 표 구조(스키마)는 `db/db/migration`의 새 V 파일로만 바꿉니다. 이미 적용된 V 파일은 고치지 않습니다.
 - `.env`, `web/data/staff.json`(개인정보)은 커밋하지 않습니다.

@@ -1,0 +1,470 @@
+// 사업(project) 저장소 — SQL 은 이 파일에만 둔다. 모든 쿼리는 매개변수 방식.
+// 원가·수수료·단가·마진·급여 값은 읽지도 기록하지도 않는다.
+import { Pool } from "pg";
+import { pool, type Db } from "../pg";
+import { folderState, planSync, type KnownProject, type SyncAction, type ZItem, type ZPayload } from "../sales/folderSync";
+import { fromSchema, stagesOf, toSchema, type ArtifactType, type BoardStatus } from "../sales/rules";
+
+export type Actor = { email: string; name: string };
+export type FolderLink = "pending" | "linked" | "candidate";
+
+export type ProjectListItem = {
+  id: string;
+  name: string;
+  client: string;
+  type: ArtifactType;
+  status: BoardStatus;
+  stage: number;
+  tag: string;
+  dueDate: string | null;
+  folderLink: FolderLink;
+  nasPath: string | null;
+  docsDone: number;
+  docsTotal: number;
+  updatedAt: string;
+};
+
+export type ProjectDetail = ProjectListItem & {
+  contractNo: string | null;
+  contractDate: string | null;
+  clientContact: { person?: string; phone?: string } | null;
+  candidatePath: string | null;
+  docs: Record<string, true>;
+  events: { at: string; kind: string; actor: string | null; text: string }[];
+};
+
+export type NewProject = {
+  type: ArtifactType;
+  lead: boolean;
+  client: string;
+  name: string;
+  contractNo?: string;
+  contractDate?: string;
+  dueDate?: string;
+  contractor?: string;
+  clientContact?: { person?: string; phone?: string };
+};
+
+export type SyncResult = { skipped: boolean; linked: number; candidates: number; created: number; missing: number };
+
+/* ---------- 내부 도우미 ---------- */
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Row = Record<string, any>;
+
+async function q(db: Db, sql: string, params: unknown[] = []): Promise<Row[]> {
+  return (await db.query(sql, params)).rows as Row[];
+}
+
+let spSeq = 0;
+
+/** 트랜잭션. Pool 이면 BEGIN/COMMIT, 이미 열린 Client(테스트)면 SAVEPOINT. */
+async function withTx<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
+  if (db instanceof Pool) {
+    const c = await db.connect();
+    try {
+      await c.query("BEGIN");
+      const out = await fn(c);
+      await c.query("COMMIT");
+      return out;
+    } catch (e) {
+      await c.query("ROLLBACK").catch(() => undefined);
+      throw e;
+    } finally {
+      c.release();
+    }
+  }
+  const sp = `sp_${++spSeq}`;
+  await db.query(`SAVEPOINT ${sp}`);
+  try {
+    const out = await fn(db);
+    await db.query(`RELEASE SAVEPOINT ${sp}`);
+    return out;
+  } catch (e) {
+    await db.query(`ROLLBACK TO SAVEPOINT ${sp}`).catch(() => undefined);
+    throw e;
+  }
+}
+
+/** 스키마 상태 → 보드 상태. lead 는 basic_info.lead. dropped 는 끝난 사업으로 본다. */
+function boardStatus(status: string, info: Row): BoardStatus {
+  if (status === "done" || status === "dropped") return "done";
+  return info?.lead === true ? "lead" : "run";
+}
+
+function countTrue(docs: unknown): number {
+  if (!docs || typeof docs !== "object") return 0;
+  return Object.values(docs as Row).filter((v) => v === true).length;
+}
+
+function stableStringify(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableStringify).join(",")}]`;
+  if (v && typeof v === "object") {
+    const o = v as Row;
+    return `{${Object.keys(o)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableStringify(o[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+
+const iso = (v: unknown): string => (v instanceof Date ? v.toISOString() : String(v));
+
+const LIST_SELECT = `
+  SELECT p.id, p.name, p.biz_type, p.case_code, p.status, p.stage, p.basic_info,
+         to_char(p.due_date, 'YYYY-MM-DD') AS due_date, to_char(p.contract_date, 'YYYY-MM-DD') AS contract_date,
+         p.folder_link, p.nas_path, p.candidate_path, p.contract_no, p.client_contact, p.updated_at,
+         COALESCE(o.name, '') AS client
+    FROM project p
+    LEFT JOIN organization o ON o.id = p.client_org_id`;
+
+/** 행 → 목록 항목. biz_type 을 못 읽으면 null (id 만 경고). */
+function toListItem(r: Row): ProjectListItem | null {
+  let type: ArtifactType;
+  try {
+    type = fromSchema(r.biz_type, r.case_code ?? null);
+  } catch {
+    console.warn(`projects: unmappable biz_type, skipped id=${r.id}`);
+    return null;
+  }
+  const info: Row = r.basic_info ?? {};
+  const status = boardStatus(r.status, info);
+  const docsTotal = stagesOf(type, status).reduce((n, s) => n + s.d.length, 0);
+  return {
+    id: r.id,
+    name: r.name,
+    client: r.client,
+    type,
+    status,
+    stage: r.stage,
+    tag: typeof info.tag === "string" ? info.tag : "",
+    dueDate: r.due_date ?? null,
+    folderLink: r.folder_link,
+    nasPath: r.nas_path ?? null,
+    docsDone: countTrue(info.docs),
+    docsTotal,
+    updatedAt: iso(r.updated_at),
+  };
+}
+
+const EVENT_LABEL: Record<string, string> = {
+  folder_linked: "폴더 연결됨",
+  folder_changed: "폴더 변경",
+  folder_candidate: "폴더 후보 발견",
+  folder_missing: "폴더를 찾을 수 없음",
+  created_from_folder: "폴더에서 사업 생성",
+  created: "사업 등록",
+};
+
+function eventText(kind: string, payload: Row | null): string {
+  if (kind === "comment") return String(payload?.text ?? "");
+  const label = EVENT_LABEL[kind] ?? kind;
+  const ch = Array.isArray(payload?.changes) ? (payload?.changes as string[]) : [];
+  return ch.length ? `${label}: ${ch.join(", ")}` : label;
+}
+
+export async function ensureAppUser(actor: Actor, db: Db = pool): Promise<string> {
+  const rows = await q(
+    db,
+    `INSERT INTO app_user (email, name) VALUES ($1, $2)
+     ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
+     RETURNING id`,
+    [actor.email, actor.name],
+  );
+  return rows[0].id as string;
+}
+
+async function findOrCreateOrg(name: string, db: Db): Promise<string> {
+  const found = await q(db, "SELECT id FROM organization WHERE name = $1 AND sub_unit IS NULL ORDER BY created_at LIMIT 1", [name]);
+  if (found.length) return found[0].id as string;
+  const made = await q(db, "INSERT INTO organization (name, org_type) VALUES ($1, 'government') RETURNING id", [name]);
+  return made[0].id as string;
+}
+
+async function audit(
+  userId: string | null,
+  action: string,
+  table: string,
+  id: string | null,
+  detail: Row,
+  db: Db,
+): Promise<void> {
+  await q(db, "INSERT INTO audit_log (user_id, action, target_table, target_id, detail) VALUES ($1, $2, $3, $4, $5)", [
+    userId,
+    action,
+    table,
+    id,
+    JSON.stringify(detail),
+  ]);
+}
+
+async function addEvent(projectId: string, kind: string, actorId: string | null, payload: Row, db: Db): Promise<void> {
+  await q(db, "INSERT INTO project_event (project_id, actor_user_id, kind, payload) VALUES ($1, $2, $3, $4)", [
+    projectId,
+    actorId,
+    kind,
+    JSON.stringify(payload),
+  ]);
+}
+
+/* ---------- 읽기 ---------- */
+
+export async function listProjects(db: Db = pool): Promise<ProjectListItem[]> {
+  const rows = await q(db, `${LIST_SELECT} WHERE p.deleted_at IS NULL ORDER BY p.updated_at DESC, p.id`);
+  return rows.map(toListItem).filter((x): x is ProjectListItem => x !== null);
+}
+
+export async function getProject(id: string, db: Db = pool): Promise<ProjectDetail | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const rows = await q(db, `${LIST_SELECT} WHERE p.id = $1 AND p.deleted_at IS NULL`, [id]);
+  if (!rows.length) return null;
+  const base = toListItem(rows[0]);
+  if (!base) return null;
+  const r = rows[0];
+  const info: Row = r.basic_info ?? {};
+  const ev = await q(
+    db,
+    `SELECT e.at, e.kind, e.payload, u.name AS actor
+       FROM project_event e LEFT JOIN app_user u ON u.id = e.actor_user_id
+      WHERE e.project_id = $1 ORDER BY e.id DESC LIMIT 200`,
+    [id],
+  );
+  return {
+    ...base,
+    contractNo: r.contract_no ?? null,
+    contractDate: r.contract_date ?? null,
+    clientContact: r.client_contact ?? null,
+    candidatePath: r.candidate_path ?? null,
+    docs: (info.docs ?? {}) as Record<string, true>,
+    events: ev.map((e) => ({ at: iso(e.at), kind: e.kind, actor: e.actor ?? null, text: eventText(e.kind, e.payload) })),
+  };
+}
+
+/* ---------- 쓰기 (화면) ---------- */
+
+class DuplicateContractNo extends Error {}
+
+export async function createProject(
+  input: NewProject,
+  actor: Actor,
+  db: Db = pool,
+): Promise<{ ok: true; id: string } | { ok: false; error: "duplicate_contract_no" }> {
+  const contractNo = input.contractNo?.trim() || null;
+  try {
+    return await withTx(db, async (tx) => {
+      if (contractNo) {
+        const dup = await q(tx, "SELECT 1 FROM project WHERE contract_no = $1 AND deleted_at IS NULL", [contractNo]);
+        if (dup.length) throw new DuplicateContractNo();
+      }
+      const userId = await ensureAppUser(actor, tx);
+      const clientId = input.client.trim() ? await findOrCreateOrg(input.client.trim(), tx) : null;
+      const company = await q(tx, "SELECT id FROM company WHERE code = 'VISION'");
+      const { biz_type, case_code } = toSchema(input.type);
+      const year = input.contractDate ? Number(input.contractDate.slice(0, 4)) : new Date().getFullYear();
+      const info: Row = {};
+      if (input.lead) info.lead = true;
+      if (input.contractor) info.contractor = input.contractor;
+      const rows = await q(
+        tx,
+        `INSERT INTO project (company_id, name, year, biz_type, case_code, client_org_id, owner_user_id, stage, status,
+                              contract_no, contract_date, due_date, client_contact, basic_info, source, folder_link)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'open', $8, $9, $10, $11, $12, 'web', 'pending')
+         RETURNING id`,
+        [
+          company[0]?.id ?? null,
+          input.name.trim(),
+          year,
+          biz_type,
+          case_code,
+          clientId,
+          userId,
+          contractNo,
+          input.contractDate || null,
+          input.dueDate || null,
+          input.clientContact ? JSON.stringify(input.clientContact) : null,
+          JSON.stringify(info),
+        ],
+      );
+      const id = rows[0].id as string;
+      await addEvent(id, "created", userId, {}, tx);
+      await audit(userId, "create", "project", id, { source: "web", type: input.type, lead: input.lead }, tx);
+      return { ok: true as const, id };
+    });
+  } catch (e) {
+    if (e instanceof DuplicateContractNo || (e as { code?: string }).code === "23505") {
+      return { ok: false, error: "duplicate_contract_no" };
+    }
+    throw e;
+  }
+}
+
+export async function addComment(projectId: string, text: string, actor: Actor, db: Db = pool): Promise<void> {
+  await withTx(db, async (tx) => {
+    const userId = await ensureAppUser(actor, tx);
+    await addEvent(projectId, "comment", userId, { text }, tx);
+    await audit(userId, "create", "project_event", projectId, { kind: "comment" }, tx);
+  });
+}
+
+export async function linkCandidate(projectId: string, actor: Actor, db: Db = pool): Promise<void> {
+  await withTx(db, async (tx) => {
+    const rows = await q(tx, "SELECT candidate_path FROM project WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [projectId]);
+    const path = rows[0]?.candidate_path as string | null | undefined;
+    if (!path) throw new Error("no candidate to link");
+    const userId = await ensureAppUser(actor, tx);
+    await q(
+      tx,
+      `UPDATE project SET nas_path = candidate_path, candidate_path = NULL, folder_link = 'linked',
+                          folder_seen_at = now(), updated_at = now()
+        WHERE id = $1`,
+      [projectId],
+    );
+    await addEvent(projectId, "folder_linked", userId, { by: "manual", changes: [] }, tx);
+    await audit(userId, "update", "project", projectId, { link: "candidate" }, tx);
+  });
+}
+
+/* ---------- Z: 폴더 동기화 ---------- */
+
+const FOLDER_EVENTS = ["folder_linked", "folder_changed", "folder_candidate", "folder_missing", "created_from_folder"];
+
+async function loadKnown(db: Db): Promise<KnownProject[]> {
+  const rows = await q(db, `${LIST_SELECT} WHERE p.deleted_at IS NULL`);
+  const out: KnownProject[] = [];
+  for (const r of rows) {
+    const item = toListItem(r);
+    if (!item) continue;
+    out.push({
+      id: r.id,
+      nasPath: r.nas_path ?? null,
+      candidatePath: r.candidate_path ?? null,
+      folderLink: r.folder_link,
+      contractNo: r.contract_no ?? null,
+      client: r.client,
+      name: r.name,
+      type: item.type,
+      status: item.status,
+    });
+  }
+  return out;
+}
+
+async function lastFolderEvent(projectId: string, db: Db): Promise<string | null> {
+  const r = await q(db, "SELECT kind FROM project_event WHERE project_id = $1 AND kind = ANY($2) ORDER BY id DESC LIMIT 1", [
+    projectId,
+    FOLDER_EVENTS,
+  ]);
+  return r.length ? (r[0].kind as string) : null;
+}
+
+/** 폴더가 말해 주는 상태를 스키마 값으로 */
+function schemaState(item: ZItem, existing: Row | null, existingInfo: Row) {
+  const st = folderState(item);
+  const info: Row = { ...existingInfo, docs: st.docs, tag: st.tag, folder_no: item.num };
+  if (item.dept !== undefined) info.dept = item.dept;
+  if (st.status === "lead") info.lead = true;
+  else delete info.lead;
+  const status = st.status === "done" ? "done" : existing?.status === "delayed" ? "delayed" : "open";
+  return { status, stage: st.status === "lead" ? 0 : st.stage, info };
+}
+
+async function applyLink(a: Extract<SyncAction, { kind: "link" }>, db: Db): Promise<void> {
+  const cur = (await q(db, "SELECT folder_link, nas_path, stage, status, basic_info FROM project WHERE id = $1 FOR UPDATE", [a.projectId]))[0];
+  if (!cur) return;
+  const wasLinked = cur.folder_link === "linked";
+  const lastEv = wasLinked ? await lastFolderEvent(a.projectId, db) : null;
+  const next = schemaState(a.item, cur, cur.basic_info ?? {});
+  const unchanged =
+    wasLinked &&
+    cur.nas_path === a.item.path &&
+    cur.status === next.status &&
+    cur.stage === next.stage &&
+    stableStringify(cur.basic_info ?? {}) === stableStringify(next.info);
+  if (unchanged) {
+    await q(db, "UPDATE project SET folder_seen_at = now() WHERE id = $1", [a.projectId]);
+  } else {
+    await q(
+      db,
+      `UPDATE project SET nas_path = $2, folder_link = 'linked', folder_seen_at = now(), candidate_path = NULL,
+                          stage = $3, status = $4, basic_info = $5, updated_at = now()
+        WHERE id = $1`,
+      [a.projectId, a.item.path, next.stage, next.status, JSON.stringify(next.info)],
+    );
+  }
+  if (!wasLinked) {
+    await addEvent(a.projectId, "folder_linked", null, { by: a.by, changes: a.changes }, db);
+  } else if (a.changes.length) {
+    await addEvent(a.projectId, "folder_changed", null, { by: a.by, changes: a.changes }, db);
+  } else if (lastEv === "folder_missing") {
+    // 사라졌다가 다시 보인 경우를 남겨 두어야 다음에 또 사라졌을 때 알림이 다시 기록된다.
+    await addEvent(a.projectId, "folder_changed", null, { by: a.by, changes: ["폴더 다시 확인됨"] }, db);
+  }
+}
+
+async function applyCandidate(a: Extract<SyncAction, { kind: "candidate" }>, db: Db): Promise<void> {
+  const cur = (await q(db, "SELECT candidate_path FROM project WHERE id = $1 FOR UPDATE", [a.projectId]))[0];
+  if (!cur) return;
+  await q(db, "UPDATE project SET folder_link = 'candidate', candidate_path = $2 WHERE id = $1", [a.projectId, a.item.path]);
+  if (cur.candidate_path !== a.item.path) {
+    await addEvent(a.projectId, "folder_candidate", null, { path: a.item.path }, db);
+  }
+}
+
+async function applyCreate(a: Extract<SyncAction, { kind: "create" }>, year: number, db: Db): Promise<void> {
+  const next = schemaState(a.item, null, {});
+  const st = folderState(a.item);
+  const clientId = a.item.client.trim() ? await findOrCreateOrg(a.item.client.trim(), db) : null;
+  const company = await q(db, "SELECT id FROM company WHERE code = 'VISION'");
+  const { biz_type, case_code } = toSchema(a.item.type);
+  const rows = await q(
+    db,
+    `INSERT INTO project (company_id, name, year, biz_type, case_code, client_org_id, stage, status, basic_info,
+                          nas_path, folder_link, folder_seen_at, source)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'linked', now(), 'folder')
+     RETURNING id`,
+    [company[0]?.id ?? null, st.name, year, biz_type, case_code, clientId, next.stage, next.status, JSON.stringify(next.info), a.item.path],
+  );
+  await addEvent(rows[0].id as string, "created_from_folder", null, { path: a.item.path }, db);
+}
+
+async function applyMissing(a: Extract<SyncAction, { kind: "missing" }>, db: Db): Promise<void> {
+  if ((await lastFolderEvent(a.projectId, db)) === "folder_missing") return;
+  await addEvent(a.projectId, "folder_missing", null, {}, db);
+}
+
+export async function applyFolderSync(payload: ZPayload, db: Db = pool): Promise<SyncResult> {
+  const last = await q(db, "SELECT last_at FROM sync_state WHERE source = 'z'");
+  const lastAt = last.length ? iso(last[0].last_at) : null;
+  const known = await loadKnown(db);
+  const plan = planSync(known, payload, lastAt); // 빈 payload·잘못된 at 은 여기서 던짐
+  if (plan.skip) return { skipped: true, linked: 0, candidates: 0, created: 0, missing: 0 };
+
+  const result: SyncResult = { skipped: false, linked: 0, candidates: 0, created: 0, missing: 0 };
+  const year = new Date(payload.at).getFullYear();
+  await withTx(db, async (tx) => {
+    for (const a of plan.actions) {
+      if (a.kind === "link") {
+        await applyLink(a, tx);
+        result.linked++;
+      } else if (a.kind === "candidate") {
+        await applyCandidate(a, tx);
+        result.candidates++;
+      } else if (a.kind === "create") {
+        await applyCreate(a, year, tx);
+        result.created++;
+      } else {
+        await applyMissing(a, tx);
+        result.missing++;
+      }
+    }
+    await q(
+      tx,
+      `INSERT INTO sync_state (source, last_at) VALUES ('z', $1)
+       ON CONFLICT (source) DO UPDATE SET last_at = EXCLUDED.last_at`,
+      [payload.at],
+    );
+    await audit(null, "sync", "project", null, { linked: result.linked, candidates: result.candidates, created: result.created, missing: result.missing }, tx);
+  });
+  return result;
+}
