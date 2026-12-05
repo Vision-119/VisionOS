@@ -16,7 +16,12 @@ import type { ZPayload } from "../sales/folderSync";
 const URL = process.env.TEST_DATABASE_URL;
 const actor: Actor = { email: "test-sales-leader@vos.test", name: "홍길동" };
 
-const base: NewProject = { type: "nap", lead: false, client: "가상시청", name: "테스트 사업", contractNo: "TEST-0001" };
+// 실행마다 달라지는 값: 이미 커밋된 개발용 가짜 자료와 겹치지 않게 한다.
+const RUN = crypto.randomUUID().slice(0, 8);
+const cno = () => `T-${crypto.randomUUID().slice(0, 8)}`;
+
+const baseNo = cno();
+const base: NewProject = { type: "nap", lead: false, client: "가상시청", name: "테스트 사업", contractNo: baseNo };
 
 describe.skipIf(!URL)("projects repository (DB)", () => {
   let db: Client;
@@ -49,7 +54,7 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
   });
 
   it("lead flag is stored in basic_info and uses lead stages", async () => {
-    const r = await createProject({ ...base, lead: true, contractNo: "TEST-0002" }, actor, db);
+    const r = await createProject({ ...base, lead: true, contractNo: cno() }, actor, db);
     if (!r.ok) throw new Error("create failed");
     const row = (await listProjects(db)).find((p) => p.id === r.id);
     expect(row?.status).toBe("lead");
@@ -98,7 +103,7 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
     at,
     items: [
       {
-        path: "Z:/02.영업본부/2026년/A. 납품/가상시청/01. 테스트 사업",
+        path: `Z:/02.영업본부/2026년/A. 납품/가상시청-${RUN}/01. 테스트 사업`,
         name: "01. 테스트 사업",
         num: "01",
         type: "nap",
@@ -173,7 +178,7 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
   });
 
   it("unknown folder creates a project; missing is recorded once; candidate can be linked", async () => {
-    const mk = await createProject({ ...base, contractNo: "TEST-0003" }, actor, db);
+    const mk = await createProject({ ...base, contractNo: cno() }, actor, db);
     if (!mk.ok) throw new Error("create failed");
     // sync 1: links mk
     await applyFolderSync(payload(mk.id, "2099-01-01T05:00:00Z"), db);
@@ -181,7 +186,7 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
     const other: ZPayload = {
       ok: true,
       at: "2099-01-01T05:05:00Z",
-      items: [{ path: "Z:/02.영업본부/2026년/A. 납품/가상군청/05. 새 사업", name: "05. 새 사업", num: "05", type: "nap", client: "가상군청" }],
+      items: [{ path: `Z:/02.영업본부/2026년/A. 납품/가상군청-${RUN}/05. 새 사업`, name: "05. 새 사업", num: "05", type: "nap", client: "가상군청" }],
     };
     const r2 = await applyFolderSync(other, db);
     expect(r2.created).toBe(1);
@@ -190,18 +195,18 @@ describe.skipIf(!URL)("projects repository (DB)", () => {
     await applyFolderSync(other, db);
     const d = await getProject(mk.id, db);
     expect(d?.events.filter((e) => e.kind === "folder_missing").length).toBe(1);
-    const created = (await listProjects(db)).find((p) => p.name === "새 사업");
+    const created = (await listProjects(db)).find((p) => p.nasPath?.includes(`-${RUN}/05.`));
     expect(created).toMatchObject({ client: "가상군청", folderLink: "linked" });
 
     // candidate: pending project whose client+name match a folder with no marker
-    const pend = await createProject({ ...base, name: "후보 사업", contractNo: "TEST-0004" }, actor, db);
+    const pend = await createProject({ ...base, name: `후보 사업 ${RUN}`, contractNo: cno() }, actor, db);
     if (!pend.ok) throw new Error("create failed");
     const cand: ZPayload = {
       ok: true,
       at: "2099-01-01T05:20:00Z",
       items: [
         ...other.items,
-        { path: "Z:/02.영업본부/2026년/A. 납품/가상시청/07. 후보 사업", name: "07. 후보 사업", num: "07", type: "nap", client: "가상시청" },
+        { path: `Z:/02.영업본부/2026년/A. 납품/가상시청-${RUN}/07. 후보 사업 ${RUN}`, name: `07. 후보 사업 ${RUN}`, num: "07", type: "nap", client: "가상시청" },
       ],
     };
     const r3 = await applyFolderSync(cand, db);
