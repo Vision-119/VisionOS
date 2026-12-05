@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { secondaryButton } from "../../../../../../components/ui";
+import { visionFolderHref } from "../../../../../../lib/sales/folderLink";
 import { linkCandidateAction } from "../actions";
 
 /* 드라이브 글자 설정: localStorage "vos.drive" (기본 Z:). useSyncExternalStore 로 서버·클라이언트 렌더를 맞춘다. */
@@ -57,9 +58,12 @@ export function FolderActions({
   const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
   const [pending, start] = useTransition();
 
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const say = (text: string, bad = false) => {
+    clearTimeout(timer.current);
     setToast({ text, bad });
-    setTimeout(() => setToast(null), 4000);
+    timer.current = setTimeout(() => setToast(null), 4000);
   };
   const copy = async (text: string, ok: string) => {
     try {
@@ -71,7 +75,6 @@ export function FolderActions({
   };
 
   const withDrive = (p: string) => p.replace(LEADING_DRIVE, drive);
-  const rest = (p: string) => p.replace(LEADING_DRIVE, "");
 
   return (
     <div className="grid gap-3 text-sm">
@@ -82,7 +85,7 @@ export function FolderActions({
             <button type="button" className={secondaryButton} onClick={() => copy(withDrive(nasPath), "경로를 복사했습니다.")}>
               경로 복사
             </button>
-            <a className={secondaryButton} href={`visionfolder:${encodeURI(rest(nasPath))}`}>
+            <a className={secondaryButton} href={visionFolderHref(nasPath)}>
               폴더 열기
             </a>
           </div>

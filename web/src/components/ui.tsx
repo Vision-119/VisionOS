@@ -102,7 +102,19 @@ export function PlannedBadge() {
  * 단계 램프: one dot per stage. Done = brand-300, now = brand-500 with a halo (지연이면 빨강),
  * not yet = gray. The current stage's name sits after the dots.
  */
-export function StageLamp({ stage, stages, late = false }: { stage: number; stages: readonly string[]; late?: boolean }) {
+export function StageLamp({ stage, stages, late = false, done = false }: { stage: number; stages: readonly string[]; late?: boolean; done?: boolean }) {
+  if (done) {
+    return (
+      <div role="img" aria-label={`${stages.length}단계 모두 완료`} className="flex items-center gap-3">
+        <span aria-hidden className="flex items-center gap-[7px]">
+          {stages.map((s) => (
+            <span key={s} className="size-2.5 rounded-full bg-brand-300 dark:bg-brand-600" />
+          ))}
+        </span>
+        <span aria-hidden className="text-[13px] font-semibold whitespace-nowrap text-ink-muted">완료</span>
+      </div>
+    );
+  }
   return (
     <div role="img" aria-label={`${stages.length}단계 중 ${stage + 1}단계 ${stages[stage]}${late ? ", 지연" : ""}`} className="flex items-center gap-3">
       <span aria-hidden className="flex items-center gap-[7px]">

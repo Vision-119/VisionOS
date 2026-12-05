@@ -12,7 +12,7 @@ export function FolderBadge({ link }: { link: ProjectListItem["folderLink"] }) {
 /** 보드의 한 줄: 사업명 · 유형 · 단계 램프 · 폴더 배지. */
 export function ProjectRow({ p }: { p: ProjectListItem }) {
   const stages = stagesOf(p.type, p.status).map((s) => s.n);
-  const stage = p.status === "done" ? stages.length - 1 : Math.min(Math.max(p.stage, 0), stages.length - 1);
+  const stage = Math.min(Math.max(p.stage, 0), stages.length - 1);
   return (
     <li>
       <Link
@@ -24,7 +24,7 @@ export function ProjectRow({ p }: { p: ProjectListItem }) {
           <Pill>{TYPES[p.type].n}</Pill>
           {p.tag && <Pill>{p.tag}</Pill>}
         </span>
-        <StageLamp stage={stage} stages={stages} />
+        <StageLamp stage={stage} stages={stages} done={p.status === "done"} />
         <span className="sm:text-right">
           <FolderBadge link={p.folderLink} />
         </span>
