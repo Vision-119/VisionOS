@@ -53,8 +53,25 @@ export type SyncResult = { skipped: boolean; linked: number; candidates: number;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 
+// DB 에 닿지 못할 때(컨테이너 꺼짐 등) pg 는 AggregateError 를 던지는데, Next 가 이를 화면으로
+// 넘기지 못해 "불러오는 중…" 에서 멈춘다. 평범한 Error 로 바꿔 error.tsx 가 안내하게 한다.
+const CONN_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "ECONNRESET", "EAI_AGAIN"]);
+export const DB_UNAVAILABLE = "DB_UNAVAILABLE";
+
+function asDbError(e: unknown): unknown {
+  const code = (e as { code?: unknown })?.code;
+  if (e instanceof AggregateError || (typeof code === "string" && CONN_CODES.has(code))) {
+    return new Error(DB_UNAVAILABLE);
+  }
+  return e;
+}
+
 async function q(db: Db, sql: string, params: unknown[] = []): Promise<Row[]> {
-  return (await db.query(sql, params)).rows as Row[];
+  try {
+    return (await db.query(sql, params)).rows as Row[];
+  } catch (e) {
+    throw asDbError(e);
+  }
 }
 
 let spSeq = 0;
@@ -62,7 +79,9 @@ let spSeq = 0;
 /** 트랜잭션. Pool 이면 BEGIN/COMMIT, 이미 열린 Client(테스트)면 SAVEPOINT. */
 async function withTx<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
   if (db instanceof Pool) {
-    const c = await db.connect();
+    const c = await db.connect().catch((e: unknown) => {
+      throw asDbError(e);
+    });
     try {
       await c.query("BEGIN");
       const out = await fn(c);
