@@ -109,7 +109,7 @@ function ThemeToggle() {
 
 /*
  * Sidebar open/close:
- * - open  → a panel button inside the sidebar, before the logo, closes it
+ * - open  → a ☰ button at the bottom of the sidebar, beside 조직도, closes it
  * - closed → a narrow icon rail (Rail) stays; its ☰ or 「더보기」 opens the full sidebar again
  * On phones the sidebar is a drawer: ☰ opens it, the panel button inside closes it.
  */
@@ -189,9 +189,6 @@ function Sidebar({
         </Link>
         <div className={`flex gap-1.5 ${collapsed ? "flex-col" : ""}`}>
           <ThemeToggle />
-          <button type="button" onClick={onClose} aria-label="사이드바 닫기" title="사이드바 닫기" className={railButton}>
-            <Icon name="panel" className="size-4" />
-          </button>
         </div>
       </div>
 
@@ -272,16 +269,41 @@ function Sidebar({
         )}
       </nav>
 
-      {bottom.length > 0 && (
-        <ul className="flex flex-col gap-0.5 border-t border-side-line px-2 py-3">
-          {bottom.map((l) => (
-            <li key={l.href}>
-              <SideItem link={l} active={l.href === active} collapsed={collapsed} />
+      {/* 아래 공통 메뉴. 사이드바 접기(☰)는 조직도 줄 오른쪽 (조직도가 없으면 마지막 줄). */}
+      <ul className="flex flex-col gap-0.5 border-t border-side-line px-2 py-3">
+        {bottom.map((l, i) => {
+          const withClose = l.href === "/org" || (!bottom.some((b) => b.href === "/org") && i === bottom.length - 1);
+          return (
+            <li key={l.href} className={withClose ? "flex items-center gap-1" : undefined}>
+              <div className={withClose ? "min-w-0 flex-1" : undefined}>
+                <SideItem link={l} active={l.href === active} collapsed={collapsed} />
+              </div>
+              {withClose && <CloseButton onClose={onClose} />}
             </li>
-          ))}
-        </ul>
-      )}
+          );
+        })}
+        {!bottom.length && (
+          <li className="flex justify-end">
+            <CloseButton onClose={onClose} />
+          </li>
+        )}
+      </ul>
     </div>
+  );
+}
+
+/** 사이드바 접기 — 열린 사이드바 아래쪽, 조직도 옆. 접으면 아이콘 레일(Rail)이 남는다. */
+function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="사이드바 접기"
+      title="사이드바 접기"
+      className="grid size-9 shrink-0 place-items-center rounded-lg text-side-ink transition-colors hover:bg-brand-100 hover:text-brand-700 dark:hover:bg-brand-900/40 dark:hover:text-brand-200"
+    >
+      <Icon name="menu" className="size-5" />
+    </button>
   );
 }
 
