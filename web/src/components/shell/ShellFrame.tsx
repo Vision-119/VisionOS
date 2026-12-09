@@ -428,22 +428,20 @@ function Bell() {
 /* ───────── collapsed rail (desktop) ───────── */
 
 /** Rail items after the common top links; beyond this a 「더보기」 opens the full sidebar. */
-const RAIL_MAX = 6;
+const RAIL_MAX = 4;
+
+/** Rail tile: icon square + label wrapping to at most 2 lines (no "…" cut-offs). */
+const railTile = "grid size-9 place-items-center rounded-xl transition-colors";
+const railLabel = "line-clamp-2 w-full px-0.5 text-center text-[10.5px] leading-[1.25] break-keep";
 
 function RailItem({ href, label, icon, active, dot }: { href: string; label: string; icon: IconName; active: boolean; dot?: string }) {
   return (
-    <Link href={href} aria-current={active ? "page" : undefined} title={label} className="group flex w-full flex-col items-center gap-1 py-1.5">
-      <span
-        className={`relative grid size-10 place-items-center rounded-xl transition-colors ${
-          active ? "bg-brand-600 text-white shadow-sm" : "text-side-ink group-hover:bg-side-hover group-hover:text-side-strong"
-        }`}
-      >
-        <Icon name={icon} className="size-5" />
-        {dot && <span aria-hidden className={`absolute top-1 right-1 size-2 rounded-full ring-2 ring-side ${dot}`} />}
+    <Link href={href} aria-current={active ? "page" : undefined} title={label} className="group flex w-full flex-col items-center gap-0.5 py-1">
+      <span className={`relative ${railTile} ${active ? "bg-brand-600 text-white shadow-sm" : "text-side-ink group-hover:bg-side-hover group-hover:text-side-strong"}`}>
+        <Icon name={icon} className="size-4.5" />
+        {dot && <span aria-hidden className={`absolute top-0.5 right-0.5 size-2 rounded-full ring-2 ring-side ${dot}`} />}
       </span>
-      <span className={`w-full truncate px-1 text-center text-[11px] leading-tight ${active ? "font-semibold text-brand-700 dark:text-brand-300" : "text-side-ink"}`}>
-        {label}
-      </span>
+      <span className={`${railLabel} ${active ? "font-semibold text-brand-700 dark:text-brand-300" : "text-side-ink"}`}>{label}</span>
     </Link>
   );
 }
@@ -463,32 +461,32 @@ function Rail({ data, pathname, onOpen }: { data: ShellData; pathname: string; o
   const active = activeHref(pathname, [...top, ...middle, ...(org ? [org] : [])].map((l) => l.href));
 
   return (
-    <div className="flex h-full flex-col items-center py-4">
-      <Link href="/" title="VISION OS 홈" className="mb-3">
-        <span className={`grid size-9 place-items-center rounded-lg text-sm font-bold ${data.mode === "admin" ? "bg-white text-admin-500" : "bg-brand-700 text-white"}`}>
+    <div className="flex h-full flex-col items-center py-3">
+      <Link href="/" title="VISION OS 홈" className="mb-2">
+        <span className={`grid size-8 place-items-center rounded-lg text-sm font-bold ${data.mode === "admin" ? "bg-white text-admin-500" : "bg-brand-700 text-white"}`}>
           V
         </span>
       </Link>
-      <nav aria-label="주 메뉴 (접힘)" className="flex w-full flex-1 flex-col items-center overflow-y-auto px-1.5">
+      <nav aria-label="주 메뉴 (접힘)" className="flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {top.map((l) => (
           <RailItem key={l.href} href={l.href} label={l.label} icon={l.icon} active={l.href === active} />
         ))}
-        {shown.length > 0 && <span aria-hidden className="my-2 w-8 border-t border-side-line" />}
+        {shown.length > 0 && <span aria-hidden className="my-1.5 w-8 shrink-0 border-t border-side-line" />}
         {shown.map((l) => (
           <RailItem key={l.href} href={l.href} label={l.label} icon={l.icon} dot={l.dot} active={l.href === active} />
         ))}
         {middle.length > shown.length && (
-          <button type="button" onClick={onOpen} title="메뉴 더보기" className="group flex w-full flex-col items-center gap-1 py-1.5">
-            <span className="grid size-10 place-items-center rounded-xl text-side-ink group-hover:bg-side-hover group-hover:text-side-strong">
-              <Icon name="layers" className="size-5" />
+          <button type="button" onClick={onOpen} title="메뉴 더보기" className="group flex w-full flex-col items-center gap-0.5 py-1">
+            <span className={`${railTile} text-side-ink group-hover:bg-side-hover group-hover:text-side-strong`}>
+              <Icon name="layers" className="size-4.5" />
             </span>
-            <span className="text-[11px] text-side-ink">더보기</span>
+            <span className={`${railLabel} text-side-ink`}>더보기</span>
           </button>
         )}
       </nav>
-      <div className="mt-2 flex w-full flex-col items-center gap-1 border-t border-side-line px-1.5 pt-3">
-        <button type="button" onClick={onOpen} aria-label="사이드바 열기" title="사이드바 열기" className="grid size-10 place-items-center rounded-xl text-side-ink hover:bg-side-hover hover:text-side-strong">
-          <Icon name="menu" className="size-5" />
+      <div className="mt-1 flex w-full shrink-0 flex-col items-center border-t border-side-line px-1 pt-2">
+        <button type="button" onClick={onOpen} aria-label="사이드바 열기" title="사이드바 열기" className={`${railTile} text-side-ink hover:bg-side-hover hover:text-side-strong`}>
+          <Icon name="menu" className="size-4.5" />
         </button>
         {org && <RailItem href={org.href} label={org.label} icon={org.icon} active={org.href === active} />}
       </div>
