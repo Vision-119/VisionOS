@@ -4,6 +4,8 @@ export type Team = {
   id: string;
   name: string;
   parentId?: string;
+  /** URL folder when it differs from id (영업기획팀: /sales/visits). */
+  slug?: string;
 };
 
 export type User = {

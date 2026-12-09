@@ -1,7 +1,7 @@
 import { DeptScreen } from "../../_components/DeptScreen";
 import { TeamHome } from "../../_components/TeamHome";
 
-// /sales/sales-planning — main screen + the team's items and members.
+// /sales/visits — main screen + the team's items and members.
 export default function SalesPlanningPage() {
   return (
     <>

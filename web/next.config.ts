@@ -7,6 +7,12 @@ const nextConfig: NextConfig = {
   // Dev-only "N" badge: bottom-right so it doesn't cover the sidebar rail's 조직도 button.
   devIndicators: { position: "bottom-right" },
   partialPrefetching: true,
+  // 2026-12-09: 영업기획팀 URL renamed. Old bookmarks keep working.
+  async redirects() {
+    return [
+      { source: "/sales/sales-planning/:path*", destination: "/sales/visits/:path*", permanent: true },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

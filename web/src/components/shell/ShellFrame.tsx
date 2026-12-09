@@ -91,7 +91,9 @@ function SectionTitle({ children, collapsed }: { children: React.ReactNode; coll
   );
 }
 
-const railButton = "rounded-lg border border-side-line p-1.5 text-side-ink hover:bg-side-hover hover:text-side-strong";
+/** Square icon button in the sidebar/rail (☰ toggle, light/dark). */
+const iconButton =
+  "grid size-9 shrink-0 place-items-center rounded-lg text-side-ink transition-colors hover:bg-brand-100 hover:text-brand-700 dark:hover:bg-brand-900/40 dark:hover:text-brand-200";
 
 /** Light/dark switch. The current theme is the .dark class on <html>; CSS picks the icon, so no state. */
 function ThemeToggle() {
@@ -100,7 +102,7 @@ function ThemeToggle() {
     localStorage.setItem("theme", dark ? "dark" : "light");
   };
   return (
-    <button type="button" onClick={toggle} aria-label="밝은 화면 / 어두운 화면 전환" title="밝은 화면 / 어두운 화면" className={railButton}>
+    <button type="button" onClick={toggle} aria-label="밝은 화면 / 어두운 화면 전환" title="밝은 화면 / 어두운 화면" className={iconButton}>
       <Icon name="moon" className="size-4 dark:hidden" />
       <Icon name="sun" className="hidden size-4 dark:block" />
     </button>
@@ -109,8 +111,8 @@ function ThemeToggle() {
 
 /*
  * Sidebar open/close:
- * - open  → a ☰ button at the bottom of the sidebar, beside 조직도, closes it
- * - closed → a narrow icon rail (Rail) stays; its ☰ or 「더보기」 opens the full sidebar again
+ * - open  → ☰ at the top-right, beside 🌙 (light/dark), closes it
+ * - closed → a narrow icon rail (Rail), no logo or 🌙: ☰ on top; ☰ or 「더보기」 opens it again
  * On phones the sidebar is a drawer: ☰ opens it, the panel button inside closes it.
  */
 const isDesktop = () => window.matchMedia("(min-width: 768px)").matches;
@@ -167,7 +169,7 @@ function Sidebar({
   return (
     // Clicking any link inside closes the mobile drawer.
     <div className="flex h-full flex-col" onClick={(e) => (e.target as HTMLElement).closest("a") && onNavigate?.()}>
-      <div className={`flex gap-2 pt-5 pb-4 ${collapsed ? "flex-col items-center px-2" : "items-center px-4"}`}>
+      <div className={`flex gap-2 pt-5 pb-4 ${collapsed ? "flex-col items-center px-2" : "items-center pr-3 pl-4"}`}>
         <Link
           href="/"
           title={collapsed ? "VISION OS" : undefined}
@@ -187,8 +189,9 @@ function Sidebar({
             </span>
           )}
         </Link>
-        <div className={`flex gap-1.5 ${collapsed ? "flex-col" : ""}`}>
+        <div className="flex shrink-0 items-center">
           <ThemeToggle />
+          <SidebarToggle label="사이드바 접기" onClick={onClose} />
         </div>
       </div>
 
@@ -269,39 +272,24 @@ function Sidebar({
         )}
       </nav>
 
-      {/* 아래 공통 메뉴. 사이드바 접기(☰)는 조직도 줄 오른쪽 (조직도가 없으면 마지막 줄). */}
-      <ul className="flex flex-col gap-0.5 border-t border-side-line px-2 py-3">
-        {bottom.map((l, i) => {
-          const withClose = l.href === "/org" || (!bottom.some((b) => b.href === "/org") && i === bottom.length - 1);
-          return (
-            <li key={l.href} className={withClose ? "flex items-center gap-1" : undefined}>
-              <div className={withClose ? "min-w-0 flex-1" : undefined}>
-                <SideItem link={l} active={l.href === active} collapsed={collapsed} />
-              </div>
-              {withClose && <CloseButton onClose={onClose} />}
+      {/* 아래 공통 메뉴 (업무 흐름도·조직도 …) */}
+      {bottom.length > 0 && (
+        <ul className="flex flex-col gap-0.5 border-t border-side-line px-2 py-3">
+          {bottom.map((l) => (
+            <li key={l.href}>
+              <SideItem link={l} active={l.href === active} collapsed={collapsed} />
             </li>
-          );
-        })}
-        {!bottom.length && (
-          <li className="flex justify-end">
-            <CloseButton onClose={onClose} />
-          </li>
-        )}
-      </ul>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
-/** 사이드바 접기 — 열린 사이드바 아래쪽, 조직도 옆. 접으면 아이콘 레일(Rail)이 남는다. */
-function CloseButton({ onClose }: { onClose: () => void }) {
+/** ☰ 사이드바 접기/열기 — 열린 사이드바는 오른쪽 위 🌙 옆, 아이콘 레일은 맨 위. */
+function SidebarToggle({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onClose}
-      aria-label="사이드바 접기"
-      title="사이드바 접기"
-      className="grid size-9 shrink-0 place-items-center rounded-lg text-side-ink transition-colors hover:bg-brand-100 hover:text-brand-700 dark:hover:bg-brand-900/40 dark:hover:text-brand-200"
-    >
+    <button type="button" onClick={onClick} aria-label={label} title={label} className={iconButton}>
       <Icon name="menu" className="size-5" />
     </button>
   );
@@ -468,7 +456,7 @@ function RailItem({ href, label, icon, active, dot }: { href: string; label: str
   );
 }
 
-/** Sidebar closed on desktop: a narrow column of icons with short labels, ☰ and 조직도 at the bottom. */
+/** Sidebar closed on desktop: no logo or 🌙 — ☰ on top, then icons with short labels; 조직도 at the bottom. */
 function Rail({ data, pathname, onOpen }: { data: ShellData; pathname: string; onOpen: () => void }) {
   const dept = currentDept(pathname, data.depts);
   const top = commonTop(data.user.isAdmin);
@@ -483,12 +471,10 @@ function Rail({ data, pathname, onOpen }: { data: ShellData; pathname: string; o
   const active = activeHref(pathname, [...top, ...middle, ...(org ? [org] : [])].map((l) => l.href));
 
   return (
-    <div className="flex h-full flex-col items-center py-3">
-      <Link href="/" title="VISION OS 홈" className="mb-2">
-        <span className={`grid size-8 place-items-center rounded-lg text-sm font-bold ${data.mode === "admin" ? "bg-white text-admin-500" : "bg-brand-700 text-white"}`}>
-          V
-        </span>
-      </Link>
+    <div className="flex h-full flex-col items-center pt-5 pb-3">
+      <div className="mb-2">
+        <SidebarToggle label="사이드바 열기" onClick={onOpen} />
+      </div>
       <nav aria-label="주 메뉴 (접힘)" className="flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {top.map((l) => (
           <RailItem key={l.href} href={l.href} label={l.label} icon={l.icon} active={l.href === active} />
@@ -507,9 +493,6 @@ function Rail({ data, pathname, onOpen }: { data: ShellData; pathname: string; o
         )}
       </nav>
       <div className="mt-1 flex w-full shrink-0 flex-col items-center border-t border-side-line px-1 pt-2">
-        <button type="button" onClick={onOpen} aria-label="사이드바 열기" title="사이드바 열기" className={`${railTile} text-side-ink hover:bg-side-hover hover:text-side-strong`}>
-          <Icon name="menu" className="size-4.5" />
-        </button>
         {org && <RailItem href={org.href} label={org.label} icon={org.icon} active={org.href === active} />}
       </div>
     </div>
