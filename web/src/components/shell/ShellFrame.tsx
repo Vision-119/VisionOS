@@ -110,20 +110,20 @@ function ThemeToggle() {
 /*
  * Sidebar open/close:
  * - open  → a panel button inside the sidebar, before the logo, closes it
- * - closed → the sidebar is gone and a ☰ button at the left of the top bar opens it
+ * - closed → a narrow icon rail (Rail) stays; its ☰ or 「더보기」 opens the full sidebar again
  * On phones the sidebar is a drawer: ☰ opens it, the panel button inside closes it.
  */
 const isDesktop = () => window.matchMedia("(min-width: 768px)").matches;
 
-/** ☰ in the top bar: shown on desktop only while the sidebar is closed; always on phones. */
-function MenuButton({ collapsed, onOpenDrawer }: { collapsed: boolean; onOpenDrawer: () => void }) {
+/** ☰ in the top bar: phones only (on desktop the closed sidebar becomes the icon rail, which has its own ☰). */
+function MenuButton({ onOpenDrawer }: { onOpenDrawer: () => void }) {
   return (
     <button
       type="button"
       onClick={() => (isDesktop() ? setCollapsed(false) : onOpenDrawer())}
       aria-label="사이드바 열기"
       title="사이드바 열기"
-      className={`rounded-lg p-2 text-ink-muted transition-colors hover:bg-sunk hover:text-ink ${collapsed ? "" : "md:hidden"}`}
+      className="rounded-lg p-2 text-ink-muted transition-colors hover:bg-sunk hover:text-ink md:hidden"
     >
       <Icon name="menu" className="size-5" />
     </button>
@@ -425,6 +425,77 @@ function Bell() {
   );
 }
 
+/* ───────── collapsed rail (desktop) ───────── */
+
+/** Rail items after the common top links; beyond this a 「더보기」 opens the full sidebar. */
+const RAIL_MAX = 6;
+
+function RailItem({ href, label, icon, active, dot }: { href: string; label: string; icon: IconName; active: boolean; dot?: string }) {
+  return (
+    <Link href={href} aria-current={active ? "page" : undefined} title={label} className="group flex w-full flex-col items-center gap-1 py-1.5">
+      <span
+        className={`relative grid size-10 place-items-center rounded-xl transition-colors ${
+          active ? "bg-brand-600 text-white shadow-sm" : "text-side-ink group-hover:bg-side-hover group-hover:text-side-strong"
+        }`}
+      >
+        <Icon name={icon} className="size-5" />
+        {dot && <span aria-hidden className={`absolute top-1 right-1 size-2 rounded-full ring-2 ring-side ${dot}`} />}
+      </span>
+      <span className={`w-full truncate px-1 text-center text-[11px] leading-tight ${active ? "font-semibold text-brand-700 dark:text-brand-300" : "text-side-ink"}`}>
+        {label}
+      </span>
+    </Link>
+  );
+}
+
+/** Sidebar closed on desktop: a narrow column of icons with short labels, ☰ and 조직도 at the bottom. */
+function Rail({ data, pathname, onOpen }: { data: ShellData; pathname: string; onOpen: () => void }) {
+  const dept = currentDept(pathname, data.depts);
+  const top = commonTop(data.user.isAdmin);
+  // On a department page: its screens. Otherwise: the main screen of each of your departments (all, for admins).
+  const middle: (NavLink & { dot?: string })[] = dept
+    ? dept.links.slice(1)
+    : (data.mode === "admin" || !data.homeDepts.length ? Object.values(data.depts) : data.homeDepts.map((id) => data.depts[id]).filter(Boolean))
+        .filter((d) => d.links[1])
+        .map((d) => ({ ...d.links[1], label: d.name, dot: TEAM_DOT[d.teamId] }));
+  const shown = middle.slice(0, RAIL_MAX);
+  const org = bottomLinks(data.user.isAdmin).find((l) => l.href === "/org");
+  const active = activeHref(pathname, [...top, ...middle, ...(org ? [org] : [])].map((l) => l.href));
+
+  return (
+    <div className="flex h-full flex-col items-center py-4">
+      <Link href="/" title="VISION OS 홈" className="mb-3">
+        <span className={`grid size-9 place-items-center rounded-lg text-sm font-bold ${data.mode === "admin" ? "bg-white text-admin-500" : "bg-brand-700 text-white"}`}>
+          V
+        </span>
+      </Link>
+      <nav aria-label="주 메뉴 (접힘)" className="flex w-full flex-1 flex-col items-center overflow-y-auto px-1.5">
+        {top.map((l) => (
+          <RailItem key={l.href} href={l.href} label={l.label} icon={l.icon} active={l.href === active} />
+        ))}
+        {shown.length > 0 && <span aria-hidden className="my-2 w-8 border-t border-side-line" />}
+        {shown.map((l) => (
+          <RailItem key={l.href} href={l.href} label={l.label} icon={l.icon} dot={l.dot} active={l.href === active} />
+        ))}
+        {middle.length > shown.length && (
+          <button type="button" onClick={onOpen} title="메뉴 더보기" className="group flex w-full flex-col items-center gap-1 py-1.5">
+            <span className="grid size-10 place-items-center rounded-xl text-side-ink group-hover:bg-side-hover group-hover:text-side-strong">
+              <Icon name="layers" className="size-5" />
+            </span>
+            <span className="text-[11px] text-side-ink">더보기</span>
+          </button>
+        )}
+      </nav>
+      <div className="mt-2 flex w-full flex-col items-center gap-1 border-t border-side-line px-1.5 pt-3">
+        <button type="button" onClick={onOpen} aria-label="사이드바 열기" title="사이드바 열기" className="grid size-10 place-items-center rounded-xl text-side-ink hover:bg-side-hover hover:text-side-strong">
+          <Icon name="menu" className="size-5" />
+        </button>
+        {org && <RailItem href={org.href} label={org.label} icon={org.icon} active={org.href === active} />}
+      </div>
+    </div>
+  );
+}
+
 /* ───────── frame ───────── */
 
 export default function ShellFrame({ data, children }: { data: ShellData; children: React.ReactNode }) {
@@ -468,6 +539,11 @@ export default function ShellFrame({ data, children }: { data: ShellData; childr
       <aside className={`sticky top-0 hidden h-screen w-64 shrink-0 border-r border-side-line bg-side ${collapsed ? "" : "md:block"}`}>
         <Sidebar data={data} pathname={pathname} onClose={() => setCollapsed(true)} />
       </aside>
+      {collapsed && (
+        <aside className="sticky top-0 hidden h-screen w-19 shrink-0 border-r border-side-line bg-side md:block">
+          <Rail data={data} pathname={pathname} onOpen={() => setCollapsed(false)} />
+        </aside>
+      )}
 
       {drawer && (
         <div className="fixed inset-0 z-50 md:hidden">
@@ -481,7 +557,7 @@ export default function ShellFrame({ data, children }: { data: ShellData; childr
       <div className="flex min-w-0 flex-1 flex-col bg-ground">
         <header className="sticky top-0 z-30 border-b border-line bg-surface">
           <div className="flex h-16 items-center gap-4 pr-4 pl-3 sm:pr-6">
-            <MenuButton collapsed={collapsed} onOpenDrawer={() => setDrawer(true)} />
+            <MenuButton onOpenDrawer={() => setDrawer(true)} />
             <Tabs links={tabs} otherHrefs={dept ? [dept.links[0].href] : []} pathname={pathname} />
             <SearchBox links={searchLinks} />
             <div className="flex shrink-0 items-center gap-2">
