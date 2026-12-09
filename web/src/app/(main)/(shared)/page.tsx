@@ -89,7 +89,26 @@ async function Home() {
           )}
         </div>
 
-        {/* ── 가운데: 요청함 · 메일 ── */}
+        {/* ── 가운데: 일정 · 메일 ── */}
+        <div className="grid content-start gap-5">
+          <CalendarCard today={date} events={events} />
+
+          <Panel title="오늘 메일" sample>
+            <ul className="divide-y divide-line">
+              {SAMPLE_MAILS.map((m) => (
+                <li key={m.subject} className="flex items-baseline gap-3 py-2.5 text-sm">
+                  <span aria-label={m.unread ? "안 읽음" : undefined} className={`size-1.5 shrink-0 self-center rounded-full ${m.unread ? "bg-brand-500" : "bg-transparent"}`} />
+                  <span className={`w-28 shrink-0 truncate ${m.unread ? "font-semibold text-ink" : "text-ink-muted"}`}>{m.from}</span>
+                  <span className={`min-w-0 flex-1 truncate ${m.unread ? "text-ink" : "text-ink-soft"}`}>{m.subject}</span>
+                  <span className="shrink-0 text-xs text-ink-soft tabular-nums">{m.time}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-ink-soft">Microsoft 365 메일 연결 후 실제 메일이 보입니다.</p>
+          </Panel>
+        </div>
+
+        {/* ── 오른쪽: 요청함 · 공지 ── */}
         <div className="grid content-start gap-5">
           <Panel title={companyWide ? "전사 요청함" : "요청함"} href="/requests" linkLabel="요청함 열기" sample>
             {openRequests.length ? (
@@ -111,25 +130,6 @@ async function Home() {
               <p className="py-4 text-sm text-ink-soft">받은 요청이 없습니다.</p>
             )}
           </Panel>
-
-          <Panel title="오늘 메일" sample>
-            <ul className="divide-y divide-line">
-              {SAMPLE_MAILS.map((m) => (
-                <li key={m.subject} className="flex items-baseline gap-3 py-2.5 text-sm">
-                  <span aria-label={m.unread ? "안 읽음" : undefined} className={`size-1.5 shrink-0 self-center rounded-full ${m.unread ? "bg-brand-500" : "bg-transparent"}`} />
-                  <span className={`w-28 shrink-0 truncate ${m.unread ? "font-semibold text-ink" : "text-ink-muted"}`}>{m.from}</span>
-                  <span className={`min-w-0 flex-1 truncate ${m.unread ? "text-ink" : "text-ink-soft"}`}>{m.subject}</span>
-                  <span className="shrink-0 text-xs text-ink-soft tabular-nums">{m.time}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-2 text-xs text-ink-soft">Microsoft 365 메일 연결 후 실제 메일이 보입니다.</p>
-          </Panel>
-        </div>
-
-        {/* ── 오른쪽: 일정 · 공지 ── */}
-        <div className="grid content-start gap-5">
-          <CalendarCard today={date} events={events} />
           <NoticePanel notices={SAMPLE_NOTICES} />
         </div>
       </div>
