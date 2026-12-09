@@ -1,24 +1,34 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Icon } from "../../../components/shell/Icon";
-import { DeptLabel, dueLabel, Loading, primaryButton, SampleMark, StageLamp, StatusBadge } from "../../../components/ui";
+import { DeptLabel, dueLabel, Loading, SampleMark, StatusBadge } from "../../../components/ui";
 import { requireUser } from "../../../lib/auth";
 import { today } from "../../../lib/date";
-import { homeDeptIds, screenHref, screensOf, sharedViewHref, TEAM_DOT, teamName } from "../../../lib/menu";
-import { ORG, ROLE_LABEL, teamPath } from "../../../lib/org";
+import { SAMPLE_MAILS, SAMPLE_NOTICES, sampleEvents } from "../../../lib/homeSample";
+import { homeDeptIds, sharedViewHref, TEAM_DOT, teamName } from "../../../lib/menu";
+import { teamPath } from "../../../lib/org";
 import { isAdmin } from "../../../lib/permissions";
-import { projectsFor, requestsFor, STAGES } from "../../../lib/sample";
+import { requestsFor } from "../../../lib/sample";
 import { receivedShares } from "../../../lib/sharing";
+import { CalendarCard } from "./_components/home/CalendarCard";
+import { CommandBar } from "./_components/home/CommandBar";
+import { NoticePanel } from "./_components/home/NoticePanel";
 
-// / — 홈. Answers "what needs me today, and where is my work stuck?"
-// The 단계 램프 rows are the centrepiece; everything around them stays quiet.
+// / — 홈. 맨 위 검색창(할 일 찾기 · AI), 아래로 내 요약 · 요청함 · 메일 · 일정 · 공지. 단순하게.
 
-function SectionHead({ title, children }: { title: string; children?: React.ReactNode }) {
+function Panel({ title, href, linkLabel, sample, children }: { title: string; href?: string; linkLabel?: string; sample?: boolean; children: React.ReactNode }) {
   return (
-    <div className="mb-3 flex items-center gap-2">
-      <h2 className="text-lg font-bold text-ink">{title}</h2>
+    <section className="rounded-2xl border border-line bg-surface p-5">
+      <div className="mb-2 flex items-center gap-2">
+        <h2 className="text-base font-bold text-ink">{title}</h2>
+        {sample && <SampleMark />}
+        {href && (
+          <Link href={href} className="ml-auto text-xs text-ink-soft underline-offset-2 hover:text-ink hover:underline">
+            {linkLabel ?? "전체 보기"}
+          </Link>
+        )}
+      </div>
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -26,193 +36,120 @@ async function Home() {
   const user = await requireUser();
   const date = await today();
   const depts = homeDeptIds(user);
-  const myTeam = depts[depts.length - 1];
   const companyWide = !depts.length && isAdmin(user);
 
-  const projects = projectsFor(depts);
   const requests = requestsFor(depts);
-  const received = receivedShares(user);
-  const waiting = companyWide ? projects : projects.filter((p) => depts.includes(p.waitingOn));
-  const late = projects.filter((p) => p.status === "late").length + requests.filter((r) => r.dueIn < 0 && r.status !== "done").length;
-
-  const summary = companyWide
-    ? `진행 중인 사업 ${projects.length}건, 늦어진 일 ${late}건이 있습니다.`
-    : waiting.length || requests.length
-      ? `오늘 나를 기다리는 일 ${waiting.length + requests.length}건${late ? `, 그중 ${late}건이 늦었습니다` : ""}.`
-      : "오늘 나를 기다리는 일이 없습니다.";
+  const openRequests = requests.filter((r) => r.status !== "done");
+  const events = sampleEvents(date);
+  const todayEvents = events.filter((e) => e.date === date).length;
+  const unread = SAMPLE_MAILS.filter((m) => m.unread).length;
+  const received = companyWide ? [] : receivedShares(user);
 
   return (
     <div className="mx-auto max-w-300">
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-        <div className="min-w-0">
-          <p className="text-[13px] text-ink-soft tabular-nums">
-            {date} · {teamPath(user.teamId) || "전사"} · {ROLE_LABEL[user.role]}
-          </p>
-          <h1 className="mt-2 text-[34px] leading-tight font-bold tracking-[-0.02em] text-ink">
-            안녕하세요, {user.name} {user.title}님
-          </h1>
-          <p className="mt-2 text-[17px] text-ink-muted">{summary}</p>
-        </div>
-        <Link href="/requests" className={primaryButton}>
-          요청 보내기
-        </Link>
-      </header>
+      <p className="mb-4 text-center text-[13px] text-ink-soft tabular-nums">
+        {date} · 안녕하세요, {user.name} {user.title}님
+      </p>
+      <CommandBar />
 
-      <div className="grid gap-x-10 gap-y-10 lg:grid-cols-[minmax(0,1fr)_340px]">
-        {/* ── 진행 중인 일: the 단계 램프 rows ── */}
-        <section>
-          <SectionHead title={companyWide ? "전사 진행 중인 일" : "진행 중인 일"}>
-            <SampleMark />
-          </SectionHead>
-          {projects.length ? (
-            <ol className="overflow-hidden rounded-2xl border border-line bg-surface">
-              {projects.map((p) => {
-                const mine = !companyWide && depts.includes(p.waitingOn);
-                return (
-                  <li
-                    key={p.code}
-                    className="grid gap-x-6 gap-y-3 border-b border-line px-5 py-4 last:border-0 md:grid-cols-[minmax(0,1fr)_250px_150px] md:items-center"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-[15px] font-semibold text-ink">{p.name}</p>
-                      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
-                        <span className="tabular-nums">{p.code}</span>
-                        <span aria-hidden>·</span>
-                        {p.client}
-                        {mine && <span className="ml-1 font-semibold text-brand-700 dark:text-brand-300">내 차례</span>}
-                      </p>
-                    </div>
-                    <StageLamp stage={p.stage} stages={STAGES} late={p.status === "late"} />
-                    <div className="flex items-center gap-2.5 md:justify-end">
-                      <StatusBadge status={p.status}>{p.status === "late" ? `지연 ${-p.dueIn}일` : undefined}</StatusBadge>
-                      {p.status !== "late" && <span className="text-[13px] text-ink-muted tabular-nums md:w-10 md:text-right">{dueLabel(p.dueIn)}</span>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          ) : (
-            <p className="rounded-2xl border border-dashed border-line-strong px-5 py-8 text-sm text-ink-soft">
-              지금 진행 중인 사업이 없습니다. 새 사업은 영업본부의 「사업」 화면에서 등록합니다.
+      <div className="mt-8 grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)_360px]">
+        {/* ── 왼쪽: 내 요약 ── */}
+        <div className="grid content-start gap-5">
+          <section className="rounded-2xl border border-line bg-surface p-5 text-center">
+            <span aria-hidden className="mx-auto grid size-20 place-items-center rounded-3xl bg-brand-600 text-3xl font-bold text-white">
+              {user.name.slice(0, 1)}
+            </span>
+            <p className="mt-3 text-lg font-bold text-ink">
+              VS {user.name} {user.title}
             </p>
-          )}
+            <p className="text-sm text-ink-soft">{teamPath(user.teamId) || "전사"}</p>
+            <p className="mt-4 text-3xl font-bold text-brand-600 tabular-nums">{todayEvents}</p>
+            <p className="text-sm text-ink-muted">오늘의 일정</p>
+            <div className="mt-4 space-y-2 border-t border-line pt-4 text-left text-sm">
+              <Count label="받은 요청" value={openRequests.length} href="/requests" />
+              <Count label="안 읽은 메일" value={unread} />
+              <Count label="결재할 문서" value={0} />
+            </div>
+          </section>
 
-          {/* ── 내 부서 화면: a quiet link row ── */}
-          <div className="mt-10">
-            {companyWide ? (
-              <>
-                <SectionHead title="부서" />
-                <ul className="flex flex-wrap gap-2">
-                  {ORG.filter((t) => screensOf(t.id).length).map((t) => (
-                    <li key={t.id}>
-                      <Link href={screenHref(t.id, "")} className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-ink hover:border-brand-500">
-                        <span aria-hidden className={`size-2.5 rounded-full ${TEAM_DOT[t.id]}`} />
-                        {t.name}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              depts.map((id) => (
-                <div key={id} className="mb-6 last:mb-0">
-                  <SectionHead title={`${teamName(id)} 화면`}>
-                    <Link href={screenHref(id, "share")} className="ml-auto text-xs text-ink-soft underline underline-offset-2 hover:text-ink">
-                      공유용
+          {received.length > 0 && (
+            <Panel title="공유 받은 화면">
+              <ul>
+                {received.map((r) => (
+                  <li key={`${r.teamId}:${r.screenKey}`}>
+                    <Link href={sharedViewHref(r.teamId, r.screenKey)} className="flex items-center gap-2.5 rounded-lg px-1 py-2 text-sm hover:bg-sunk">
+                      <span aria-hidden className={`size-2 shrink-0 rounded-full ${TEAM_DOT[r.teamId] ?? "bg-gray-400"}`} />
+                      <span className="flex-1 truncate font-medium text-ink">{r.label}</span>
+                      <span className="text-xs text-ink-soft">{teamName(r.teamId)}</span>
                     </Link>
-                  </SectionHead>
-                  <ul className="flex flex-wrap gap-2">
-                    {screensOf(id).map((s) => (
-                      <li key={s.key}>
-                        <Link
-                          href={screenHref(id, s.key)}
-                          className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-ink hover:border-brand-500"
-                        >
-                          <Icon name={s.icon} className="size-4 text-brand-700 dark:text-brand-300" />
-                          {s.label}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+        </div>
 
-        {/* ── side: 받은 요청 + 공유 받은 화면 ── */}
-        <aside className="grid content-start gap-10">
-          <section>
-            <SectionHead title="받은 요청">
-              <SampleMark />
-              <Link href="/requests" className="ml-auto text-xs text-ink-soft underline underline-offset-2 hover:text-ink">
-                요청함
-              </Link>
-            </SectionHead>
-            {requests.length ? (
-              <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
-                {requests.map((r) => (
-                  <li key={r.code} className="px-4 py-3.5">
-                    <p className="text-sm font-semibold text-ink">{r.title}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
+        {/* ── 가운데: 요청함 · 메일 ── */}
+        <div className="grid content-start gap-5">
+          <Panel title={companyWide ? "전사 요청함" : "요청함"} href="/requests" linkLabel="요청함 열기" sample>
+            {openRequests.length ? (
+              <ul className="divide-y divide-line">
+                {openRequests.slice(0, 5).map((r) => (
+                  <li key={r.code} className="py-3">
+                    <p className="truncate text-sm font-semibold text-ink">{r.title}</p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
                       <DeptLabel teamId={r.from} />
-                      {companyWide && (
-                        <>
-                          <Icon name="chevron" className="size-3 text-ink-soft" />
-                          <DeptLabel teamId={r.to} />
-                        </>
-                      )}
                       <StatusBadge status={r.status} />
                       <span className={`ml-auto text-xs tabular-nums ${r.dueIn < 0 ? "font-semibold text-status-late dark:text-admin-300" : "text-ink-soft"}`}>
-                        {r.code} · {dueLabel(r.dueIn)}
+                        {dueLabel(r.dueIn)}
                       </span>
                     </div>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="rounded-2xl border border-dashed border-line-strong px-4 py-6 text-sm text-ink-soft">
-                받은 요청이 없습니다. 다른 부서에 부탁할 일이 있으면 「요청 보내기」를 누르세요.
-              </p>
+              <p className="py-4 text-sm text-ink-soft">받은 요청이 없습니다.</p>
             )}
-          </section>
+          </Panel>
 
-          {!companyWide && (
-            <section>
-              <SectionHead title="공유 받은 화면" />
-              {received.length ? (
-                <ul className="flex flex-col">
-                  {received.map((r) => (
-                    <li key={`${r.teamId}:${r.screenKey}`}>
-                      <Link
-                        href={sharedViewHref(r.teamId, r.screenKey)}
-                        className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-sunk"
-                      >
-                        <span aria-hidden className={`size-2.5 shrink-0 rounded-full ${TEAM_DOT[r.teamId] ?? "bg-gray-400"}`} />
-                        <span className="flex-1 truncate text-sm font-medium text-ink">{r.label}</span>
-                        <span className="text-xs text-ink-soft">{teamName(r.teamId)}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-ink-soft">다른 부서가 화면을 공유하면 여기에 나타납니다. 공유는 그 부서 팀장이 정합니다.</p>
-              )}
-            </section>
-          )}
+          <Panel title="오늘 메일" sample>
+            <ul className="divide-y divide-line">
+              {SAMPLE_MAILS.map((m) => (
+                <li key={m.subject} className="flex items-baseline gap-3 py-2.5 text-sm">
+                  <span aria-label={m.unread ? "안 읽음" : undefined} className={`size-1.5 shrink-0 self-center rounded-full ${m.unread ? "bg-brand-500" : "bg-transparent"}`} />
+                  <span className={`w-28 shrink-0 truncate ${m.unread ? "font-semibold text-ink" : "text-ink-muted"}`}>{m.from}</span>
+                  <span className={`min-w-0 flex-1 truncate ${m.unread ? "text-ink" : "text-ink-soft"}`}>{m.subject}</span>
+                  <span className="shrink-0 text-xs text-ink-soft tabular-nums">{m.time}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-ink-soft">Microsoft 365 메일 연결 후 실제 메일이 보입니다.</p>
+          </Panel>
+        </div>
 
-          {myTeam && (
-            <p className="text-xs text-ink-soft">
-              {teamName(myTeam)} 화면을 다른 부서에 보여 주려면{" "}
-              <Link href={screenHref(myTeam, "share")} className="underline underline-offset-2 hover:text-ink">
-                공유용
-              </Link>
-              에서 고르세요.
-            </p>
-          )}
-        </aside>
+        {/* ── 오른쪽: 일정 · 공지 ── */}
+        <div className="grid content-start gap-5">
+          <CalendarCard today={date} events={events} />
+          <NoticePanel notices={SAMPLE_NOTICES} />
+        </div>
       </div>
     </div>
+  );
+}
+
+function Count({ label, value, href }: { label: string; value: number; href?: string }) {
+  const body = (
+    <>
+      <span className="text-ink-muted">{label}</span>
+      <span className="font-semibold text-ink tabular-nums">{value}</span>
+    </>
+  );
+  return href ? (
+    <Link href={href} className="flex justify-between rounded px-1 hover:bg-sunk">
+      {body}
+    </Link>
+  ) : (
+    <div className="flex justify-between px-1">{body}</div>
   );
 }
 
