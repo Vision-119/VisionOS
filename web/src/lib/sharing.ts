@@ -33,7 +33,7 @@ export const canEditSharing = (user: User, teamId: string) =>
   isAdmin(user) || (user.role === "leader" && user.teamId === teamId);
 
 /** Departments a screen can be shared with (everyone except the owner). */
-export const shareTargets = (ownerTeamId: string) => ORG.filter((t) => t.id !== ownerTeamId);
+export const shareTargets = (ownerTeamId: string) => ORG.filter((t) => t.id !== ownerTeamId && !t.subsidiary);
 
 export function shareState(teamId: string, screenKey: string) {
   const entry = shares.get(keyOf(teamId, screenKey));

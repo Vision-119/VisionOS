@@ -52,12 +52,35 @@ export type QuickAction = {
   keywords: string;
   href?: string;
   prompt?: string;
-  icon: "doc" | "briefcase" | "inbox" | "calendar" | "mail" | "org" | "clipboard" | "receipt" | "truck";
+  /** PC 프로그램 (예: vsfind:// → 서버 자료 검색기). 누르면 검색어를 받는 팝업이 열린다. */
+  app?: string;
+  icon: "doc" | "briefcase" | "inbox" | "calendar" | "mail" | "org" | "clipboard" | "receipt" | "truck" | "search";
 };
+
+/** 서버 자료 검색기 등록 파일 위치 (Z: 서버). 링크가 안 열리는 PC 에 안내한다. */
+export const SERVER_SEARCH_SETUP =
+  "Z:\\04.기업부설연구소\\Visionable\\08. AI 자동화\\R. 비전 루틴\\서버색인\\서버검색기\\vsfind_register.bat";
+
+/**
+ * 팀 → 회사 서버(Z:) 맨 위 부서 폴더. 서버 검색기를 처음 열 때 이 폴더에서 시작한다.
+ * 없는 팀(임원실 등)은 검색기 기본값을 쓴다. 폴더 이름이 바뀌면 여기만 고친다.
+ */
+const SERVER_DEPT_FOLDER: Record<string, string> = {
+  management: "00.경영지원팀",
+  sales: "02.영업본부",
+  "sales-planning": "02.영업본부",
+  pr: "03.홍보팀",
+  rnd: "04.기업부설연구소",
+  production: "05.생산팀",
+  "tech-sales": "06.기술영업팀",
+};
+
+export const serverFolderFor = (teamId: string | null | undefined) => (teamId ? SERVER_DEPT_FOLDER[teamId] : undefined);
 
 export const QUICK_ACTIONS: QuickAction[] = [
   { label: "새 사업 등록", keywords: "사업 프로젝트 등록 분납서", href: "/sales/projects/new", icon: "briefcase" },
   { label: "사업 현황판", keywords: "현황판 영업 사업 목록", href: "/sales", icon: "clipboard" },
+  { label: "서버 검색", keywords: "서버 검색 자료 파일 폴더 NAS Z 드라이브 검색기", app: "vsfind://open", icon: "search" },
   { label: "요청 보내기", keywords: "요청 부탁 요청함", href: "/requests", icon: "inbox" },
   { label: "일정", keywords: "캘린더 일정 스케줄", href: "/schedule", icon: "calendar" },
   { label: "조직도", keywords: "조직 부서 사람", href: "/org", icon: "org" },

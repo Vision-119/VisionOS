@@ -35,8 +35,14 @@ export default function ProfileMenu({ name, title, email, roleLabel, team, ext, 
     };
   }, [open]);
 
-  const avatar = (size: string) => (
-    <span aria-hidden className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white ${isAdmin ? "bg-admin-500" : "bg-brand-700"} ${size}`}>
+  // onFrame: sits on the top bar. In the admin-red frame a red avatar disappears, so it turns white with red letters.
+  const avatar = (size: string, onFrame = false) => (
+    <span
+      aria-hidden
+      className={`flex shrink-0 items-center justify-center rounded-full font-bold ${
+        isAdmin ? (onFrame ? "bg-white text-admin-600" : "bg-admin-500 text-white") : "bg-brand-700 text-white"
+      } ${size}`}
+    >
       {name.slice(0, 1)}
     </span>
   );
@@ -57,13 +63,14 @@ export default function ProfileMenu({ name, title, email, roleLabel, team, ext, 
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex items-center gap-2.5 rounded-xl py-1 pr-2 pl-1 hover:bg-sunk"
+        className="flex items-center gap-2.5 rounded-xl py-1 pr-2 pl-1 hover:bg-side-hover"
       >
-        {avatar("size-10 text-base")}
+        {/* 위 틀(--side) 색을 따른다: 관리자 모드의 빨강 위에서도 읽힘 */}
+        <span className="rounded-full ring-2 ring-side-line">{avatar("size-9 text-sm", true)}</span>
         <span className="hidden text-left leading-tight md:block">
-          <span className="block text-[15px] font-bold text-ink">{name}</span>
-          <span className="block text-xs text-ink-soft">
-            {role} · {teamName}
+          <span className="block text-sm font-bold text-side-strong">{name}</span>
+          <span className="block text-xs text-side-muted">
+            {roleLabel} · {teamName}
           </span>
         </span>
       </button>
@@ -101,7 +108,7 @@ export default function ProfileMenu({ name, title, email, roleLabel, team, ext, 
                 관리자 모드로 전환
               </Link>
             )}
-            {isAdmin && mode === "admin" && team && (
+            {isAdmin && mode === "admin" && (
               <Link
                 href="/"
                 role="menuitem"
@@ -109,7 +116,7 @@ export default function ProfileMenu({ name, title, email, roleLabel, team, ext, 
                 className="mb-1 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-ink-muted hover:bg-sunk"
               >
                 <Icon name="briefcase" className="size-4" />
-                내 업무로 돌아가기
+                일반 화면으로
               </Link>
             )}
             <form action={logout}>

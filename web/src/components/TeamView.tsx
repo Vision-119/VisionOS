@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { addItem, deleteItem } from "../app/(main)/(dept)/_lib/actions";
 import { db } from "../lib/db";
-import { deptHref, getTeam, ROLE_LABEL, teamPath } from "../lib/org";
+import { listUsers, usersInTeam } from "../lib/repo/users";
+import { deptHref, getTeam, roleLabelIn, teamPath } from "../lib/org";
 import { canCreateItem, canManageItem } from "../lib/permissions";
 import type { Team, User } from "../types";
 import { cardClass } from "./AppHeader";
 
 /** Team page body, shared by 내 업무 (/x, /sales/x) and 관리자 (/admin/teams/x) modes. */
-export function TeamView({ teamId, user }: { teamId: string; user: User }) {
-  const members = db.users.inTeam(teamId);
+export async function TeamView({ teamId, user }: { teamId: string; user: User }) {
+  const members = await usersInTeam(teamId);
   const items = db.items.inTeam(teamId);
 
   return (
@@ -39,7 +40,7 @@ export function TeamView({ teamId, user }: { teamId: string; user: User }) {
                 <div className="min-w-0">
                   <p className="truncate font-medium">{item.title}</p>
                   <p className="text-xs text-ink-soft">
-                    {db.users.byId(item.ownerId)?.name ?? "알 수 없음"} · {item.createdAt}
+                    {members.find((m) => m.id === item.ownerId)?.name ?? "알 수 없음"} · {item.createdAt}
                   </p>
                 </div>
                 {canManageItem(user, item) && (
@@ -63,7 +64,7 @@ export function TeamView({ teamId, user }: { teamId: string; user: User }) {
                 </span>
                 <span className="text-ink-soft">
                   {m.ext && `☎ ${m.ext} · `}
-                  {ROLE_LABEL[m.role]}
+                  {roleLabelIn(m.teamId, m.role)}
                 </span>
               </li>
             ))}
@@ -75,7 +76,8 @@ export function TeamView({ teamId, user }: { teamId: string; user: User }) {
 }
 
 /** Grid of team cards linking to `${basePath}/${team.id}`, or to the team's 내 업무 page when no basePath is given. */
-export function TeamCards({ teams, basePath }: { teams: Team[]; basePath?: string }) {
+export async function TeamCards({ teams, basePath }: { teams: Team[]; basePath?: string }) {
+  const staff = await listUsers();
   return (
     <section className="grid content-start gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
       {teams.map((team) => {
@@ -85,7 +87,7 @@ export function TeamCards({ teams, basePath }: { teams: Team[]; basePath?: strin
             {parent && <p className="text-xs text-ink-soft">{parent.name}</p>}
             <h3 className="font-semibold">{team.name}</h3>
             <p className="mt-2 text-sm text-ink-soft">
-              구성원 {db.users.inTeam(team.id).length}명 · 항목 {db.items.inTeam(team.id).length}건
+              구성원 {staff.filter((u) => u.teamId === team.id).length}명 · 항목 {db.items.inTeam(team.id).length}건
             </p>
           </Link>
         );

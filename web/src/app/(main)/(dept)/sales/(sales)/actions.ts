@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "../../../../../lib/auth";
 import { canWriteSales } from "../../../../../lib/permissions";
+import { TEST_READONLY, testWriteBlocked } from "../../../../../lib/testWrites";
 import { addComment, createProject, linkCandidate } from "../../../../../lib/repo/projects";
 import { TYPES, type ArtifactType } from "../../../../../lib/sales/rules";
 
@@ -15,6 +16,7 @@ const NO_WRITE = "영업본부만 쓸 수 있습니다.";
 export async function addCommentAction(projectId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
   if (!canWriteSales(user)) return { error: NO_WRITE };
+  if (testWriteBlocked(user)) return { error: TEST_READONLY };
   if (!UUID.test(projectId)) return { error: "사업을 찾을 수 없습니다." };
   const text = String(form.get("text") ?? "").trim();
   if (!text) return { error: "내용을 입력하세요." };
@@ -33,6 +35,7 @@ export async function addCommentAction(projectId: string, _prev: ActionState, fo
 export async function linkCandidateAction(projectId: string): Promise<ActionState> {
   const user = await requireUser();
   if (!canWriteSales(user)) return { error: NO_WRITE };
+  if (testWriteBlocked(user)) return { error: TEST_READONLY };
   if (!UUID.test(projectId)) return { error: "사업을 찾을 수 없습니다." };
   try {
     await linkCandidate(projectId, { email: user.email, name: user.name });
@@ -52,6 +55,7 @@ const validDate = (s: string) => !s || (DATE.test(s) && !Number.isNaN(Date.parse
 export async function createProjectAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireUser();
   if (!canWriteSales(user)) return { error: NO_WRITE };
+  if (testWriteBlocked(user)) return { error: TEST_READONLY };
 
   const type = field(form, "type");
   const client = field(form, "client");

@@ -19,7 +19,7 @@ export function NoticePanel({ notices }: { notices: HomeNotice[] }) {
   return (
     <section className="rounded-2xl border border-line bg-surface p-5">
       <div className="mb-2 flex items-center gap-2">
-        <h2 className="text-base font-bold text-ink">공지</h2>
+        <h2 className="text-[15px] font-bold text-ink">공지</h2>
         <SampleMark />
       </div>
       <div role="tablist" aria-label="공지 종류" className="mb-2 flex gap-4 border-b border-line text-sm">
@@ -40,8 +40,8 @@ export function NoticePanel({ notices }: { notices: HomeNotice[] }) {
         <ul>
           {shown.map((n) => (
             <li key={n.title} className="py-2.5">
-              <p className={`text-sm font-medium ${n.pinned ? "text-status-progress dark:text-status-progress-bg" : "text-ink"}`}>
-                {n.pinned && <span className="mr-1">📌</span>}
+              <p className={`text-sm text-ink ${n.pinned ? "font-semibold" : "font-medium"}`}>
+                {n.pinned && <span className="mr-1.5 rounded bg-status-progress-bg px-1.5 py-px text-[11px] font-semibold text-status-progress">고정</span>}
                 {n.kind === "공지" ? `[공지] ${n.title}` : n.title}
               </p>
               <p className="mt-0.5 text-xs text-ink-soft tabular-nums">

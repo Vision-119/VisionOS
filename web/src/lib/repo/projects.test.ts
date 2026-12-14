@@ -14,7 +14,8 @@ import {
 import type { ZPayload } from "../sales/folderSync";
 
 const URL = process.env.TEST_DATABASE_URL;
-const actor: Actor = { email: "test-sales-leader@vos.test", name: "홍길동" };
+// Not …@vos.test: test accounts may not write outside a local DATABASE_URL (ensureAppUser).
+const actor: Actor = { email: "repo-test@example.test", name: "홍길동" };
 
 // 실행마다 달라지는 값: 이미 커밋된 개발용 가짜 자료와 겹치지 않게 한다.
 const RUN = crypto.randomUUID().slice(0, 8);

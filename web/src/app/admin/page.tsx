@@ -14,7 +14,7 @@ async function AdminHome() {
   const user = await requireUser();
   if (!canManageOrg(user)) return <NoAccess message="관리자만 접근할 수 있습니다." />;
 
-  const org = buildOrgChart();
+  const org = await buildOrgChart();
 
   return (
     <>

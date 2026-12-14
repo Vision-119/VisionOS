@@ -1,9 +1,12 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { getSession } from "../../lib/auth";
+import { getPreview, getRealSession, getSession } from "../../lib/auth";
 import { ADMIN_LINKS, homeDeptIds, screenHref, screensOf, sharedViewHref, shareHref, teamName } from "../../lib/menu";
-import { childTeams, getTeam, ORG, ROLE_LABEL, teamPath } from "../../lib/org";
-import { canViewTeam, isAdmin } from "../../lib/permissions";
+import { childTeams, getTeam, ORG, roleLabelIn, teamPath } from "../../lib/org";
+import { canOpenTeamPages, DIVISION_OPEN_TEAMS, isAdmin } from "../../lib/permissions";
+import { notificationsFor, requestCounts } from "../../lib/repo/requests";
+import { receivingTeams } from "../../lib/requests";
+import { isUuid } from "../../lib/repo/users";
 import { receivedShares, shareState } from "../../lib/sharing";
 import type { User } from "../../types";
 import ShellFrame, { type DeptSection, type ShellData } from "./ShellFrame";
@@ -30,31 +33,88 @@ function viewableDepts(user: User) {
     if (childTeams(t.id).length) {
       return isAdmin(user) || user.teamId === t.id || getTeam(user.teamId)?.parentId === t.id;
     }
-    return canViewTeam(user, t.id);
+    return canOpenTeamPages(user, t.id);
   }).map((t) => t.id);
 }
 
 /**
- * 관리자 모드 = "권한이 큰 상태" → red frame. Always on under /admin, and on every page for admins
- * with no team (e.g. 시스템 관리자, 대표이사): they have no "내 업무" of their own.
+ * The division's sidebar section also lists the screens of its division-open sub-teams
+ * (영업본부 → 영업기획 현황판), so 기술영업팀·홍보팀 find them without being in that team.
  */
-const effectiveMode = (user: User, mode: ShellMode): ShellMode => (mode === "admin" || (isAdmin(user) && !user.teamId) ? "admin" : "work");
+function withOpenTeams(section: DeptSection, homeDepts: string[]): DeptSection {
+  const extra = childTeams(section.teamId)
+    .filter((t) => DIVISION_OPEN_TEAMS.includes(t.id) && !homeDepts.includes(t.id))
+    .flatMap((t) => screensOf(t.id).map((s) => ({ href: screenHref(t.id, s.key), label: s.label, icon: s.icon })));
+  return extra.length ? { ...section, links: [...section.links, ...extra] } : section;
+}
 
-function buildShellData(user: User, mode: ShellMode): ShellData {
+/**
+ * 관리자 모드 = "권한이 큰 상태" → red frame, only under /admin. Everywhere else admins get the
+ * normal (work) frame and switch with the 「관리자 모드」 button in the top bar.
+ */
+
+/** Every department, divisions first then their teams, for the 직원 화면 미리보기 picker. */
+const previewTeams = () =>
+  ORG.filter((t) => !t.parentId).flatMap((t) => {
+    const kids = childTeams(t.id);
+    // 임원실·자회사: one button (임원 / 직원) instead of 팀원·팀장.
+    const single = t.noRoles ? "임원" : t.subsidiary ? "직원" : undefined;
+    return [
+      { id: t.id, name: t.name, division: kids.length > 0, single },
+      ...kids.map((k) => ({ id: k.id, name: k.name, parent: t.name, division: false })),
+    ];
+  });
+
+/**
+ * 요청함 count (requests open in my departments; every department for an admin with none) and my
+ * unread 알림. The shell must still draw when the database is down, so failures give empty values.
+ */
+async function liveCounts(user: User, real: User): Promise<Pick<ShellData, "requests" | "notifications">> {
+  const teams = receivingTeams(user);
+  const [requests, notifications] = await Promise.all([
+    requestCounts(teams.length || !isAdmin(user) ? teams : null).catch((e) => {
+      console.error("[shell] request counts failed", (e as Error)?.message);
+      return { open: 0, late: 0 };
+    }),
+    // 알림 belong to the real person, also during a 미리보기.
+    isUuid(real.id)
+      ? notificationsFor(real.id).catch((e) => {
+          console.error("[shell] notifications failed", (e as Error)?.message);
+          return { unread: 0, items: [] };
+        })
+      : { unread: 0, items: [] },
+  ]);
+  return { requests, notifications };
+}
+
+function buildShellData(
+  user: User,
+  mode: ShellMode,
+  realAdmin: boolean,
+  preview: ShellData["preview"],
+  live: Pick<ShellData, "requests" | "notifications">,
+): ShellData {
   const viewable = viewableDepts(user);
+  // A team with no screens (자회사) gets no sidebar section — they see the common menu only.
+  const homeDepts = homeDeptIds(user).filter((id) => viewable.includes(id) && screensOf(id).length > 0);
   return {
-    mode: effectiveMode(user, mode),
+    preview,
+    previewTeams: realAdmin ? previewTeams() : [],
+    mode,
     user: {
       name: user.name,
       title: user.title,
       email: user.email,
       ext: user.ext,
-      roleLabel: ROLE_LABEL[user.role],
+      roleLabel: roleLabelIn(user.teamId, user.role),
       team: teamPath(user.teamId),
       isAdmin: isAdmin(user),
     },
-    depts: Object.fromEntries(viewable.map((id) => [id, deptSection(id)])),
-    homeDepts: homeDeptIds(user).filter((id) => viewable.includes(id)),
+    // Teams without screens (자회사) have no pages to list: leave them out of the sidebar data.
+    depts: Object.fromEntries(
+      viewable.filter((id) => screensOf(id).length > 0).map((id) => [id, withOpenTeams(deptSection(id), homeDepts)]),
+    ),
+    homeDepts,
     received: receivedShares(user).map((s) => ({
       href: sharedViewHref(s.teamId, s.screenKey),
       label: s.label,
@@ -62,13 +122,20 @@ function buildShellData(user: User, mode: ShellMode): ShellData {
       teamName: teamName(s.teamId),
     })),
     adminLinks: isAdmin(user) ? ADMIN_LINKS : [],
+    ...live,
   };
 }
 
 async function Shell({ mode, children }: { mode: ShellMode; children: React.ReactNode }) {
-  const user = await getSession();
-  if (!user) redirect("/login");
-  return <ShellFrame data={buildShellData(user, mode)}>{children}</ShellFrame>;
+  const [user, real, preview] = await Promise.all([getSession(), getRealSession(), getPreview()]);
+  if (!user || !real) redirect("/login");
+  const previewInfo = preview && {
+    teamId: preview.teamId,
+    teamName: teamPath(preview.teamId),
+    roleLabel: childTeams(preview.teamId).length ? "본부장" : roleLabelIn(preview.teamId, preview.role),
+  };
+  const live = await liveCounts(user, real);
+  return <ShellFrame data={buildShellData(user, mode, isAdmin(real), previewInfo, live)}>{children}</ShellFrame>;
 }
 
 /** Static outline shown while the session loads (keeps the layout from jumping). */

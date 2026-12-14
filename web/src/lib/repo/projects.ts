@@ -2,7 +2,7 @@
 // 사업(project) 저장소 — SQL 은 이 파일에만 둔다. 모든 쿼리는 매개변수 방식.
 // 원가·수수료·단가·마진·급여 값은 읽지도 기록하지도 않는다.
 import { Pool } from "pg";
-import { pool, type Db } from "../pg";
+import { isLocalDb, pool, type Db } from "../pg";
 import { folderState, planSync, type KnownProject, type SyncAction, type ZItem, type ZPayload } from "../sales/folderSync";
 import { fromSchema, stagesOf, toSchema, type ArtifactType, type BoardStatus } from "../sales/rules";
 
@@ -51,14 +51,14 @@ export type SyncResult = { skipped: boolean; linked: number; candidates: number;
 /* ---------- 내부 도우미 ---------- */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Row = Record<string, any>;
+export type Row = Record<string, any>;
 
 // DB 에 닿지 못할 때(컨테이너 꺼짐 등) pg 는 AggregateError 를 던지는데, Next 가 이를 화면으로
 // 넘기지 못해 "불러오는 중…" 에서 멈춘다. 평범한 Error 로 바꿔 error.tsx 가 안내하게 한다.
 const CONN_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "ECONNRESET", "EAI_AGAIN"]);
 export const DB_UNAVAILABLE = "DB_UNAVAILABLE";
 
-function asDbError(e: unknown): unknown {
+export function asDbError(e: unknown): unknown {
   const code = (e as { code?: unknown })?.code;
   if (e instanceof AggregateError || (typeof code === "string" && CONN_CODES.has(code))) {
     return new Error(DB_UNAVAILABLE);
@@ -66,7 +66,7 @@ function asDbError(e: unknown): unknown {
   return e;
 }
 
-async function q(db: Db, sql: string, params: unknown[] = []): Promise<Row[]> {
+export async function q(db: Db, sql: string, params: unknown[] = []): Promise<Row[]> {
   try {
     return (await db.query(sql, params)).rows as Row[];
   } catch (e) {
@@ -77,7 +77,7 @@ async function q(db: Db, sql: string, params: unknown[] = []): Promise<Row[]> {
 let spSeq = 0;
 
 /** 트랜잭션. Pool 이면 BEGIN/COMMIT, 이미 열린 Client(테스트)면 SAVEPOINT. */
-async function withTx<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
+export async function withTx<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
   if (db instanceof Pool) {
     const c = await db.connect().catch((e: unknown) => {
       throw asDbError(e);
@@ -191,13 +191,26 @@ function eventText(kind: string, payload: Row | null): string {
   return ch.length ? `${label}: ${ch.join(", ")}` : label;
 }
 
+/** A development test account (…@vos.test) tried to write to a shared (non-local) database. */
+export class TestAccountWriteError extends Error {
+  constructor() {
+    super("TEST_ACCOUNT_READONLY");
+  }
+}
+
 export async function ensureAppUser(actor: Actor, db: Db = pool): Promise<string> {
+  const email = actor.email.trim().toLowerCase();
+  // Test accounts are not in the directory. They may only write to a local Docker DB, so test rows never
+  // reach the shared (Supabase / 사내) database. Actions check this first and show a message (lib/testWrites.ts).
+  if (email.endsWith("@vos.test") && !isLocalDb()) throw new TestAccountWriteError();
   const rows = await q(
     db,
-    `INSERT INTO app_user (email, name) VALUES ($1, $2)
-     ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
+    // Staff already exist (lib/repo/users.ts); this only adds a row for development test accounts
+    // (…@vos.test) on a local DB, marked is_system so they never show in the org chart or sign in from the DB.
+    `INSERT INTO app_user (email, name, is_system) VALUES ($1::text, $2, $1::text LIKE '%@vos.test')
+     ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
      RETURNING id`,
-    [actor.email, actor.name],
+    [email, actor.name],
   );
   return rows[0].id as string;
 }
@@ -209,7 +222,7 @@ async function findOrCreateOrg(name: string, db: Db): Promise<string> {
   return made[0].id as string;
 }
 
-async function audit(
+export async function audit(
   userId: string | null,
   action: string,
   table: string,

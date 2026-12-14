@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "조직도 | Vision119 OS" };
 
 async function Chart() {
   await requireUser();
-  const org = buildOrgChart();
+  const org = await buildOrgChart();
   return (
     <>
       <PageHeader crumb="공통 · 조직도" title="조직도" description={`전 직원 ${org.count}명 — 이름 · 직급 · 내선으로 찾을 수 있습니다.`} />

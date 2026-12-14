@@ -29,8 +29,7 @@ RUN addgroup -S nodejs && adduser -S nextjs -G nodejs
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=build --chown=nextjs:nodejs /app/public ./public
-# 직원 명단 견본. 실제 명단은 STAFF_JSON 환경변수로 넣는다 (개인정보라 이미지에 넣지 않음).
-COPY --from=build --chown=nextjs:nodejs /app/data/staff.example.json ./data/staff.example.json
+# 직원 명부는 DB(app_user)에 있다. 이미지에는 개인정보 파일을 넣지 않는다.
 
 USER nextjs
 EXPOSE 3000

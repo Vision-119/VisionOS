@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../../../../components/shell/Icon";
 import { QUICK_ACTIONS, type QuickAction } from "../../../../../lib/homeSample";
+import { ServerSearchDialog } from "./ServerSearchDialog";
 
 // 홈 맨 위 큰 검색창: 할 일을 바로 찾거나(화면·스킬), AI 에게 묻는다.
 // AI 대화는 아직 연결 전이라 질문을 복사해 Claude 에 붙여 넣도록 안내한다.
@@ -16,12 +17,13 @@ function matches(a: QuickAction, q: string) {
   return !n || norm(a.label).includes(n) || norm(a.keywords).includes(n);
 }
 
-export function CommandBar() {
+export function CommandBar({ serverFolder }: { serverFolder?: string }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [toast, setToast] = useState("");
+  const [serverSearch, setServerSearch] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const results = useMemo(() => QUICK_ACTIONS.filter((a) => matches(a, q)).slice(0, 6), [q]);
@@ -52,6 +54,8 @@ export function CommandBar() {
     const a = results[i];
     if (a?.href) {
       router.push(a.href);
+    } else if (a?.app) {
+      setServerSearch(true);
     } else if (a?.prompt) {
       void copy(a.prompt, `「${a.prompt}」를 복사했습니다. Claude 데스크톱에 붙여 넣으면 스킬이 실행됩니다.`);
     } else if (askAi) {
@@ -76,7 +80,7 @@ export function CommandBar() {
     }
   }
 
-  const shortcuts = QUICK_ACTIONS.filter((a) => a.href || a.prompt).slice(0, 8);
+  const shortcuts = QUICK_ACTIONS.filter((a) => a.href || a.app || a.prompt).slice(0, 8);
 
   return (
     <section aria-label="검색과 바로가기" className="mx-auto max-w-3xl">
@@ -126,7 +130,7 @@ export function CommandBar() {
                 >
                   <Icon name={a.icon} className="size-4 text-brand-700 dark:text-brand-300" />
                   <span className="flex-1 font-medium text-ink">{a.label}</span>
-                  <span className="text-xs text-ink-soft">{a.href ? "바로 가기" : "Claude 스킬"}</span>
+                  <span className="text-xs text-ink-soft">{a.href ? "바로 가기" : a.app ? "PC 프로그램" : "Claude 스킬"}</span>
                 </button>
               </li>
             ))}
@@ -151,8 +155,9 @@ export function CommandBar() {
         )}
       </div>
 
-      <ul className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-3">
+      <ul aria-label="바로 가기" className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-3">
         {shortcuts.map((a) => {
+          const chip = "group flex w-16 flex-col items-center gap-1.5";
           const tile = (
             <>
               <span className="grid size-12 place-items-center rounded-2xl border border-line bg-surface shadow-xs group-hover:border-brand-500">
@@ -164,15 +169,19 @@ export function CommandBar() {
           return (
             <li key={a.label}>
               {a.href ? (
-                <Link href={a.href} className="group flex w-16 flex-col items-center gap-1.5">
+                <Link href={a.href} className={chip}>
                   {tile}
                 </Link>
+              ) : a.app ? (
+                <button type="button" onClick={() => setServerSearch(true)} className={chip}>
+                  {tile}
+                </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => void copy(a.prompt ?? "", `「${a.prompt}」를 복사했습니다. Claude 데스크톱에 붙여 넣으면 스킬이 실행됩니다.`)}
                   title="Claude 스킬 문장 복사"
-                  className="group flex w-16 flex-col items-center gap-1.5"
+                  className={chip}
                 >
                   {tile}
                 </button>
@@ -181,6 +190,8 @@ export function CommandBar() {
           );
         })}
       </ul>
+
+      <ServerSearchDialog open={serverSearch} folder={serverFolder} onClose={() => setServerSearch(false)} />
 
       <p role="status" aria-live="polite" className="mt-2 min-h-5 text-center text-xs text-brand-700 dark:text-brand-300">
         {toast}

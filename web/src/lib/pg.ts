@@ -25,6 +25,16 @@ export function sslFor(connectionString: string | undefined): PoolConfig["ssl"] 
   return caPath ? { ca: readFileSync(caPath, "utf8"), rejectUnauthorized: true } : { rejectUnauthorized: false };
 }
 
+/** DATABASE_URL 이 이 PC·사내 Docker 의 로컬 DB 인가 (테스트 계정이 쓸 수 있는 유일한 DB). */
+export function isLocalDb(connectionString: string | undefined = process.env.DATABASE_URL): boolean {
+  if (!connectionString) return false;
+  try {
+    return LOCAL_HOSTS.has(new URL(connectionString).hostname.replace(/^\[|\]$/g, ""));
+  } catch {
+    return false;
+  }
+}
+
 // Pool 은 첫 쿼리 때 연결하므로 가져오기만 해서는 DB 에 닿지 않는다.
 // DATABASE_URL 은 사내/개발 PC 의 .env 에서 읽는다 (값은 코드에 두지 않음).
 export const pool: Pool = new Pool({

@@ -55,7 +55,7 @@ summary: 처음 Docker Compose를 쓰는 사람이 위에서부터 체크하며 
 - [ ] `web\Dockerfile` 작성 (compose-layout 노트의 web 뼈대)
 - [ ] 이미지만 먼저 빌드: `docker compose build web` → 오류 없이 끝남
 - [ ] compose에 `web` 서비스 추가 (`networks: [edge]`, 포트 열지 않음)
-- [ ] 비밀 값 환경변수: `SESSION_SECRET`(임시), `STAFF_JSON` 는 `.env`에서 주입 — 이미지에 넣지 않음
+- [ ] 비밀 값 환경변수: `SESSION_SECRET`(32자 이상), `FIRST_LOGIN_PASSWORD`(8자 이상, 첫 로그인 기간에만) 는 `.env`에서 주입 — 이미지에 넣지 않음. 직원 명부는 DB(V7) + `tools/staff-import`
 
 ## 4. Caddy 정문 (1시간)
 - [ ] `infra\Caddyfile` 작성 — 우선 `localhost { tls internal ... }` 블록만 (request-routing 노트)

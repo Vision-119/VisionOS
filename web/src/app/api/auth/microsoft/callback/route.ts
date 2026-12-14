@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { encodeSession, SESSION_COOKIE, SESSION_COOKIE_OPTIONS } from "../../../../../lib/auth";
-import { db } from "../../../../../lib/db";
+import { findUserByLogin, recordLogin } from "../../../../../lib/repo/users";
 import { exchangeCodeForEmails, MS_STATE_COOKIE, redirectUri, type OAuthState } from "../../../../../lib/microsoft";
 
 // Microsoft redirects here after sign-in. Maps the Microsoft account to a portal user by email.
@@ -29,12 +29,14 @@ export async function GET(request: NextRequest) {
     return fail("ms_failed");
   }
 
-  const user = emails.map((e) => db.users.byEmail(e)).find(Boolean);
+  let user = null;
+  for (const e of emails) if (!user) user = await findUserByLogin(e);
   if (!user) {
     console.warn("[microsoft login] no portal user for", emails.join(", "));
     return fail("ms_unknown_user");
   }
 
+  await recordLogin(user.id, "microsoft");
   const res = NextResponse.redirect(new URL("/", request.url));
   res.cookies.delete({ name: MS_STATE_COOKIE, path: "/api/auth/microsoft" });
   res.cookies.set(SESSION_COOKIE, encodeSession(user.id), SESSION_COOKIE_OPTIONS);

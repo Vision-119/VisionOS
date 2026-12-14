@@ -1,19 +1,18 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { NoAccess } from "../../../../components/AppHeader";
 import { Icon } from "../../../../components/shell/Icon";
 import { Card, Loading, PageHeader, Pill } from "../../../../components/ui";
 import { requireUser } from "../../../../lib/auth";
-import { COMMON_BOTTOM, COMMON_TOP, DEPT_SCREENS, TEAM_DOT, teamName, topLinks } from "../../../../lib/menu";
+import { bottomLinks, DEPT_SCREENS, TEAM_DOT, teamName, topLinks } from "../../../../lib/menu";
 import { ORG } from "../../../../lib/org";
 import { isAdmin } from "../../../../lib/permissions";
 
 export const metadata: Metadata = { title: "메뉴 트리 | Vision119 OS" };
 
-// /menu-tree — every menu in the portal, generated from lib/menu.ts. 관리자 only.
+// /menu-tree — every menu in the portal, generated from lib/menu.ts. Everyone (2026-12-11); 관리자 전용 메뉴는 관리자에게만 보임.
 async function Tree() {
   const user = await requireUser();
-  if (!isAdmin(user)) return <NoAccess message="메뉴 트리는 관리자만 볼 수 있습니다." />;
+  const admin = isAdmin(user);
   return (
     <>
       <PageHeader
@@ -24,7 +23,7 @@ async function Tree() {
       <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
         <Card title="공통 메뉴" className="self-start">
           <ul className="space-y-2 text-sm">
-            {[...COMMON_TOP, ...topLinks(true).filter((l) => !COMMON_TOP.includes(l)), ...COMMON_BOTTOM].map((l) => (
+            {[...topLinks(admin), ...bottomLinks(admin)].map((l) => (
               <li key={l.href} className="flex items-center gap-2.5 text-ink">
                 <Icon name={l.icon} className="size-4 text-ink-soft" />
                 {l.label}

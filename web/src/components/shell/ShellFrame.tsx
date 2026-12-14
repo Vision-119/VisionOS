@@ -1,17 +1,27 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { bottomLinks, TEAM_DOT, topLinks as commonTop, type IconName, type NavLink } from "../../lib/menu";
 import ProfileMenu from "../ProfileMenu";
 import { Icon } from "./Icon";
+import { stopPreview } from "../../lib/previewActions";
+import type { Notification } from "../../lib/repo/requests";
+import { markReadAction } from "../../app/(main)/(shared)/requests/actions";
+import PreviewPicker, { type PreviewState, type PreviewTeam } from "./PreviewPicker";
 
-export type SideLink = NavLink & { count?: number };
+/** count: number shown at the right; alert: show it red (요청함 with late requests). */
+export type SideLink = NavLink & { count?: number; alert?: boolean };
 export type DeptSection = { teamId: string; name: string; links: SideLink[] };
 export type ReceivedLink = { href: string; label: string; teamId: string; teamName: string };
 
 export type ShellData = {
+  /** 관리자 is viewing the site as a department's staff (직원 화면 미리보기). */
+  preview: PreviewState;
+  /** Departments for the preview picker; empty unless the real user is an admin. */
+  previewTeams: PreviewTeam[];
   mode: "work" | "admin";
   user: { name: string; title: string; email: string; ext: string; roleLabel: string; team: string; isAdmin: boolean };
   /** Every department section this user may open, by team id. */
@@ -20,7 +30,15 @@ export type ShellData = {
   homeDepts: string[];
   received: ReceivedLink[];
   adminLinks: NavLink[];
+  /** Open requests in my departments (late = 지연 or past due) — the 요청함 count. */
+  requests: { open: number; late: number };
+  /** My web 알림: unread count and the latest few for the 🔔 menu. */
+  notifications: { unread: number; items: Notification[] };
 };
+
+/** Common top links with the 요청함 count attached. */
+const withCounts = (links: NavLink[], data: ShellData): SideLink[] =>
+  links.map((l) => (l.href === "/requests" && data.requests.open ? { ...l, count: data.requests.open, alert: data.requests.late > 0 } : l));
 
 /* ───────── helpers ───────── */
 
@@ -55,25 +73,46 @@ const useCollapsed = () => useSyncExternalStore(subscribeCollapse, getCollapsed,
 
 /* ───────── sidebar ───────── */
 
+/** One of the four common links at the bottom of the sidebar: icon over a short label. */
+function BottomTile({ link, active }: { link: SideLink; active: boolean }) {
+  return (
+    <Link
+      href={link.href}
+      aria-current={active ? "page" : undefined}
+      title={link.label}
+      className={`flex flex-col items-center gap-1 rounded-lg px-0.5 py-1.5 text-center text-[11px] leading-tight transition-colors ${
+        active ? "bg-side-active font-semibold text-side-active-ink" : "text-side-ink hover:bg-side-hover hover:text-side-strong"
+      }`}
+    >
+      <Icon name={link.icon} className="size-4" />
+      <span className="w-full break-keep">{link.label}</span>
+    </Link>
+  );
+}
+
 function SideItem({ link, active, dot, collapsed }: { link: SideLink; active: boolean; dot?: string; collapsed: boolean }) {
   return (
     <Link
       href={link.href}
       aria-current={active ? "page" : undefined}
       title={collapsed ? link.label : undefined}
-      className={`relative flex items-center gap-3 rounded-lg py-2 text-sm transition-colors ${collapsed ? "justify-center px-0" : "px-3"} ${
+      className={`relative flex items-center gap-2.5 rounded-lg py-1.5 text-[13px] transition-colors ${collapsed ? "justify-center px-0" : "px-2.5"} ${
         active ? "bg-side-active font-semibold text-side-active-ink" : "text-side-ink hover:bg-side-hover hover:text-side-strong"
       }`}
     >
       {dot ? (
         <span aria-hidden className={`size-2 shrink-0 rounded-full ${dot} ${collapsed ? "size-2.5" : "ml-1"}`} />
       ) : (
-        <Icon name={link.icon} />
+        <Icon name={link.icon} className={collapsed ? undefined : "size-4"} />
       )}
       <span className={collapsed ? "sr-only" : "min-w-0 flex-1 truncate"}>{link.label}</span>
       {link.count !== undefined &&
         (collapsed ? (
-          <span aria-hidden className="absolute top-1 right-1.5 size-1.5 rounded-full bg-brand-400" />
+          <span aria-hidden className={`absolute top-1 right-1.5 size-1.5 rounded-full ${link.alert ? "bg-admin-500" : "bg-brand-400"}`} />
+        ) : link.alert ? (
+          <span title="기한 지난 요청이 있습니다" className="min-w-5 rounded-full bg-admin-500 px-1.5 text-center text-[11px] leading-5 font-bold text-white tabular-nums">
+            {link.count}
+          </span>
         ) : (
           <span className={`text-xs tabular-nums ${active ? "text-side-active-ink" : "text-side-muted"}`}>{link.count}</span>
         ))}
@@ -87,13 +126,43 @@ function SectionTitle({ children, collapsed }: { children: React.ReactNode; coll
       <span className="sr-only">{children}</span>
     </div>
   ) : (
-    <p className="mt-5 mb-1.5 px-3 text-xs font-medium text-side-muted">{children}</p>
+    <p className="mt-4 mb-1 px-2.5 text-[11px] font-medium text-side-muted">{children}</p>
   );
 }
 
-/** Square icon button in the sidebar/rail (☰ toggle, light/dark). */
+/**
+ * 관리자만: 일반 화면 ↔ 관리자 모드 (/admin) 두 칸 스위치. 지금 있는 쪽이 하얗게 떠 보인다.
+ * Two links, not a client toggle: the mode is the URL (관리자 모드 = /admin), so back/forward and new tabs agree.
+ */
+function ModeToggle({ admin }: { admin: boolean }) {
+  const box = admin ? "bg-white/15 ring-white/30" : "bg-sunk ring-line";
+  const seg = (on: boolean) =>
+    `flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition-colors ${
+      on
+        ? admin
+          ? "bg-white text-admin-600 shadow-sm"
+          : "bg-surface text-ink shadow-sm"
+        : admin
+          ? "text-white/80 hover:text-white"
+          : "text-ink-soft hover:text-ink"
+    }`;
+  return (
+    <nav aria-label="화면 전환" className={`hidden items-center gap-0.5 rounded-lg p-0.5 ring-1 sm:flex ${box}`}>
+      <Link href="/" aria-current={admin ? undefined : "page"} title="일반 화면" className={seg(!admin)}>
+        <Icon name="home" className="size-4" />
+        <span className="hidden lg:inline">일반</span>
+      </Link>
+      <Link href="/admin" aria-current={admin ? "page" : undefined} title="관리자 모드" className={seg(admin)}>
+        <Icon name="shield" className="size-4" />
+        <span className="hidden lg:inline">관리자</span>
+      </Link>
+    </nav>
+  );
+}
+
+/** Square icon button in the top bar (☰, light/dark, 🔔). Frame colours, so it also works on the admin red. */
 const iconButton =
-  "grid size-9 shrink-0 place-items-center rounded-lg text-side-ink transition-colors hover:bg-brand-100 hover:text-brand-700 dark:hover:bg-brand-900/40 dark:hover:text-brand-200";
+  "grid size-9 shrink-0 place-items-center rounded-lg text-side-ink transition-colors hover:bg-side-hover hover:text-side-strong";
 
 /** Light/dark switch. The current theme is the .dark class on <html>; CSS picks the icon, so no state. */
 function ThemeToggle() {
@@ -110,25 +179,41 @@ function ThemeToggle() {
 }
 
 /*
- * Sidebar open/close:
- * - open  → ☰ at the top-right, beside 🌙 (light/dark), closes it
- * - closed → a narrow icon rail (Rail), no logo or 🌙: ☰ on top; ☰ or 「더보기」 opens it again
- * On phones the sidebar is a drawer: ☰ opens it, the panel button inside closes it.
+ * Frame (2026-12-09): one full-width top bar — ☰ + logo on the left, search in the middle, 🌙 · 🔔 · profile on the right.
+ * Below it the sidebar (menu only) and the content panel. The logo lives in the top bar, so it never depends on the sidebar.
+ * ☰ on desktop: sidebar ↔ narrow icon rail. On phones: opens the sidebar as a drawer.
  */
 const isDesktop = () => window.matchMedia("(min-width: 768px)").matches;
 
-/** ☰ in the top bar: phones only (on desktop the closed sidebar becomes the icon rail, which has its own ☰). */
-function MenuButton({ onOpenDrawer }: { onOpenDrawer: () => void }) {
+function MenuButton({ collapsed, onOpenDrawer }: { collapsed: boolean; onOpenDrawer: () => void }) {
+  const label = collapsed ? "사이드바 열기" : "사이드바 접기";
   return (
     <button
       type="button"
-      onClick={() => (isDesktop() ? setCollapsed(false) : onOpenDrawer())}
-      aria-label="사이드바 열기"
-      title="사이드바 열기"
-      className="rounded-lg p-2 text-ink-muted transition-colors hover:bg-sunk hover:text-ink md:hidden"
+      onClick={() => (isDesktop() ? setCollapsed(!collapsed) : onOpenDrawer())}
+      aria-label={label}
+      title={label}
+      className={iconButton}
     >
       <Icon name="menu" className="size-5" />
     </button>
+  );
+}
+
+/** Company logo: black letters on light, white on dark and on the admin red. */
+function Logo({ admin }: { admin: boolean }) {
+  return (
+    <Link href="/" aria-label="VISION OS 홈" className="flex shrink-0 items-center gap-2 rounded-lg px-1 py-1">
+      {admin ? (
+        <Image src="/logo_white.svg" alt="" width={121} height={24} unoptimized className="block h-6 w-auto" />
+      ) : (
+        <>
+          <Image src="/logo_black.svg" alt="" width={121} height={24} unoptimized className="block h-6 w-auto dark:hidden" />
+          <Image src="/logo_white.svg" alt="" width={121} height={24} unoptimized className="hidden h-6 w-auto dark:block" />
+        </>
+      )}
+      <span className="hidden pt-0.5 text-[13px] font-bold tracking-wide text-side-muted sm:inline">OS</span>
+    </Link>
   );
 }
 
@@ -137,25 +222,24 @@ function Sidebar({
   pathname,
   collapsed = false,
   onNavigate,
-  onClose,
 }: {
   data: ShellData;
   pathname: string;
   collapsed?: boolean;
   onNavigate?: () => void;
-  /** Closes the sidebar (desktop) or the drawer (phone). */
-  onClose: () => void;
 }) {
   const admin = data.mode === "admin";
   const dept = currentDept(pathname, data.depts);
   // On a department page: that department's menu. Otherwise: your own department(s) — or, in
-  // 관리자 모드, a list of every department (컬러 시스템 · 관리자 미리보기).
-  const sections = dept ? [dept] : admin ? [] : data.homeDepts.map((id) => data.depts[id]).filter(Boolean);
-  const deptList = admin && !dept ? Object.values(data.depts) : [];
+  // 관리자 모드 and for admins with no team of their own, a list of every department.
+  const allDepts = admin || (data.user.isAdmin && !data.homeDepts.length);
+  const sections = dept ? [dept] : allDepts ? [] : data.homeDepts.map((id) => data.depts[id]).filter(Boolean);
+  // Only departments that have a screen (자회사 have none yet, just 공유용).
+  const deptList = allDepts && !dept ? Object.values(data.depts).filter((d) => d.links[1]) : [];
   const adminSection = admin ? data.adminLinks : [];
   const bottom = bottomLinks(data.user.isAdmin);
 
-  const topLinks: SideLink[] = commonTop(data.user.isAdmin);
+  const topLinks: SideLink[] = withCounts(commonTop(data.user.isAdmin), data);
   const all = [
     ...topLinks,
     ...adminSection,
@@ -169,33 +253,7 @@ function Sidebar({
   return (
     // Clicking any link inside closes the mobile drawer.
     <div className="flex h-full flex-col" onClick={(e) => (e.target as HTMLElement).closest("a") && onNavigate?.()}>
-      <div className={`flex gap-2 pt-5 pb-4 ${collapsed ? "flex-col items-center px-2" : "items-center pr-3 pl-4"}`}>
-        <Link
-          href="/"
-          title={collapsed ? "VISION OS" : undefined}
-          className={`flex min-w-0 items-center gap-2.5 ${collapsed ? "" : "flex-1"}`}
-        >
-          <span
-            className={`flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold ${
-              data.mode === "admin" ? "bg-white text-admin-500" : "bg-brand-700 text-white"
-            }`}
-          >
-            V
-          </span>
-          {!collapsed && (
-            <span className="min-w-0 leading-tight">
-              <span className="block text-sm font-bold tracking-wide text-side-strong">VISION OS</span>
-              <span className="block truncate text-[11px] text-side-muted">비전정보통신</span>
-            </span>
-          )}
-        </Link>
-        <div className="flex shrink-0 items-center">
-          <ThemeToggle />
-          <SidebarToggle label="사이드바 접기" onClick={onClose} />
-        </div>
-      </div>
-
-      <nav aria-label="주 메뉴" className="flex-1 overflow-y-auto px-2 pb-4">
+      <nav aria-label="주 메뉴" className="flex-1 overflow-y-auto px-2 pt-2 pb-4">
         <ul className="flex flex-col gap-0.5">
           {topLinks.map((l) => (
             <li key={l.href}>
@@ -272,57 +330,33 @@ function Sidebar({
         )}
       </nav>
 
-      {/* 아래 공통 메뉴 (업무 흐름도·조직도 …) */}
+      {/* 아래 공통 메뉴: 메뉴 트리·업무 흐름도·조직도·비상연락망은 한 줄 4칸, 관리자 전용(메뉴 점검)은 그 아래 줄 */}
       {bottom.length > 0 && (
-        <ul className="flex flex-col gap-0.5 border-t border-side-line px-2 py-3">
-          {bottom.map((l) => (
-            <li key={l.href}>
-              <SideItem link={l} active={l.href === active} collapsed={collapsed} />
-            </li>
-          ))}
-        </ul>
+        <div className="border-t border-side-line px-2 py-2">
+          <ul className={collapsed ? "flex flex-col gap-0.5" : "grid grid-cols-4 gap-1"}>
+            {bottom
+              .filter((l) => collapsed || !l.adminOnly)
+              .map((l) => (
+                <li key={l.href}>
+                  {collapsed ? <SideItem link={l} active={l.href === active} collapsed /> : <BottomTile link={l} active={l.href === active} />}
+                </li>
+              ))}
+          </ul>
+          {!collapsed &&
+            bottom
+              .filter((l) => l.adminOnly)
+              .map((l) => (
+                <div key={l.href} className="mt-1">
+                  <SideItem link={l} active={l.href === active} collapsed={false} />
+                </div>
+              ))}
+        </div>
       )}
     </div>
   );
 }
 
-/** ☰ 사이드바 접기/열기 — 열린 사이드바는 오른쪽 위 🌙 옆, 아이콘 레일은 맨 위. */
-function SidebarToggle({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} aria-label={label} title={label} className={iconButton}>
-      <Icon name="menu" className="size-5" />
-    </button>
-  );
-}
-
 /* ───────── top bar ───────── */
-
-/** Page tabs. `otherHrefs` are sibling pages that aren't tabs (e.g. 공유용), so they don't light up a parent tab. */
-function Tabs({ links, otherHrefs = [], pathname }: { links: NavLink[]; otherHrefs?: string[]; pathname: string }) {
-  const active = activeHref(pathname, [...links.map((l) => l.href), ...otherHrefs]);
-  if (!links.length) return <div className="flex-1" />;
-  return (
-    <nav aria-label="페이지 탭" className="flex h-full min-w-0 flex-1 items-stretch gap-1 overflow-x-auto">
-      {links.map((l) => {
-        const on = l.href === active;
-        return (
-          <Link
-            key={l.href}
-            href={l.href}
-            aria-current={on ? "page" : undefined}
-            className={`flex shrink-0 items-center border-b-[3px] px-3 text-[15px] transition-colors ${
-              on
-                ? "border-accent font-bold text-ink"
-                : "border-transparent text-ink-muted hover:text-ink dark:hover:text-white"
-            }`}
-          >
-            {l.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
 
 /** Menu search (screens for now; documents and server files come with the API). */
 function SearchBox({ links }: { links: { href: string; label: string; group: string; icon: IconName }[] }) {
@@ -356,9 +390,10 @@ function SearchBox({ links }: { links: { href: string; label: string; group: str
   };
 
   return (
-    <div className="relative hidden w-full max-w-md sm:block">
-      <label className="flex h-11 items-center gap-2.5 rounded-xl border border-line-strong bg-surface px-3.5 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20">
-        <Icon name="search" className="size-4.5 text-ink-soft" />
+    // Small grey pill beside 🌙; widens while typing. Ctrl K focuses it.
+    <div className="relative hidden w-52 transition-[width] duration-200 focus-within:w-80 sm:block">
+      <label className="flex h-9 items-center gap-2 rounded-lg bg-sunk px-3 ring-brand-500/30 focus-within:bg-surface focus-within:ring-2">
+        <Icon name="search" className="size-4 text-ink-soft" />
         <span className="sr-only">검색</span>
         <input
           ref={ref}
@@ -373,13 +408,13 @@ function SearchBox({ links }: { links: { href: string; label: string; group: str
             if (e.key === "Enter" && results[0]) go(results[0].href);
             if (e.key === "Escape") ref.current?.blur();
           }}
-          placeholder="화면 · 서류 · 자료 검색…"
+          placeholder="화면 찾기"
           role="combobox"
           aria-expanded={open && results.length > 0}
           aria-controls="search-results"
-          className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-gray-400"
+          className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-soft"
         />
-        <kbd className="rounded-md border border-line-strong px-1.5 py-0.5 font-mono text-[11px] text-ink-soft">Ctrl K</kbd>
+        <kbd className="rounded border border-line px-1 font-mono text-[10px] text-ink-soft">Ctrl K</kbd>
       </label>
       {open && q.trim() && (
         <ul
@@ -411,24 +446,92 @@ function SearchBox({ links }: { links: { href: string; label: string; group: str
   );
 }
 
-function Bell() {
+const LEVEL_DOT: Record<Notification["level"], string> = { urgent: "bg-admin-500", check: "bg-brand-400", info: "bg-gray-400" };
+
+function ago(iso: string) {
+  const min = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  if (min < 1) return "방금";
+  if (min < 60) return `${min}분 전`;
+  if (min < 60 * 24) return `${Math.floor(min / 60)}시간 전`;
+  return new Date(iso).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" });
+}
+
+/** 🔔 with a red dot while anything is unread. Opening an item marks it read and goes to its page. */
+function Bell({ notifications }: { notifications: ShellData["notifications"] }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
+  const box = useRef<HTMLDivElement>(null);
+  const { unread, items } = notifications;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+
+  const openItem = async (n: Notification) => {
+    setOpen(false);
+    if (!n.read) await markReadAction(n.id);
+    if (n.link) router.push(n.link);
+  };
+
   return (
-    <div className="relative">
+    <div ref={box} className="relative">
       <button
         type="button"
-        aria-label="알림"
+        aria-label={unread ? `알림 ${unread}건 읽지 않음` : "알림"}
         aria-expanded={open}
+        aria-haspopup="true"
         onClick={() => setOpen((v) => !v)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        className="rounded-lg p-2 text-ink-muted hover:bg-sunk"
+        className={`relative ${iconButton}`}
       >
         <Icon name="bell" className="size-5" />
+        {unread > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-admin-500 ring-2 ring-side" />}
       </button>
       {open && (
-        <div className="absolute right-0 z-40 mt-2 w-72 rounded-xl border border-line bg-surface p-4 text-sm shadow-lg">
-          <p className="font-semibold text-ink">알림</p>
-          <p className="mt-2 text-ink-soft">새 알림이 없습니다.</p>
+        <div className="absolute right-0 z-40 mt-2 w-80 overflow-hidden rounded-xl border border-line bg-surface text-sm shadow-lg">
+          <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+            <p className="font-semibold text-ink">
+              알림{unread > 0 && <span className="ml-1.5 text-xs font-bold text-status-late dark:text-admin-300">{unread}</span>}
+            </p>
+            {unread > 0 && (
+              <button type="button" onClick={() => markReadAction(null)} className="text-xs font-medium text-ink-soft hover:text-ink">
+                모두 읽음
+              </button>
+            )}
+          </div>
+          {items.length ? (
+            <ul className="max-h-96 divide-y divide-line overflow-y-auto">
+              {items.map((n) => (
+                <li key={n.id}>
+                  <button type="button" onClick={() => openItem(n)} className={`flex w-full gap-2.5 px-4 py-3 text-left hover:bg-sunk ${n.read ? "opacity-60" : ""}`}>
+                    <span aria-hidden className={`mt-1.5 size-2 shrink-0 rounded-full ${n.read ? "bg-transparent" : LEVEL_DOT[n.level]}`} />
+                    <span className="min-w-0 flex-1">
+                      <span className={`block break-keep text-ink ${n.read ? "" : "font-semibold"}`}>{n.title}</span>
+                      {n.body && <span className="mt-0.5 block truncate text-xs text-ink-soft">{n.body}</span>}
+                      <span className="mt-0.5 block text-[11px] text-ink-soft">{ago(n.createdAt)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-4 py-4 text-ink-soft">새 알림이 없습니다.</p>
+          )}
+          <Link
+            href="/requests"
+            onClick={() => setOpen(false)}
+            className="block border-t border-line px-4 py-2.5 text-center text-xs font-medium text-ink-muted hover:bg-sunk hover:text-ink"
+          >
+            요청함 열기
+          </Link>
         </div>
       )}
     </div>
@@ -447,19 +550,19 @@ const railLabel = "line-clamp-2 w-full px-0.5 text-center text-[10.5px] leading-
 function RailItem({ href, label, icon, active, dot }: { href: string; label: string; icon: IconName; active: boolean; dot?: string }) {
   return (
     <Link href={href} aria-current={active ? "page" : undefined} title={label} className="group flex w-full flex-col items-center gap-0.5 py-1">
-      <span className={`relative ${railTile} ${active ? "bg-brand-600 text-white shadow-sm" : "text-side-ink group-hover:bg-side-hover group-hover:text-side-strong"}`}>
+      <span className={`relative ${railTile} ${active ? "bg-rail-active text-rail-active-ink shadow-sm" : "text-side-ink group-hover:bg-side-hover group-hover:text-side-strong"}`}>
         <Icon name={icon} className="size-4.5" />
         {dot && <span aria-hidden className={`absolute top-0.5 right-0.5 size-2 rounded-full ring-2 ring-side ${dot}`} />}
       </span>
-      <span className={`${railLabel} ${active ? "font-semibold text-brand-700 dark:text-brand-300" : "text-side-ink"}`}>{label}</span>
+      <span className={`${railLabel} ${active ? "font-semibold text-rail-label-active" : "text-side-ink"}`}>{label}</span>
     </Link>
   );
 }
 
-/** Sidebar closed on desktop: no logo or 🌙 — ☰ on top, then icons with short labels; 조직도 at the bottom. */
+/** Sidebar closed on desktop: icons with short labels (☰ and the logo are in the top bar); 조직도 at the bottom. */
 function Rail({ data, pathname, onOpen }: { data: ShellData; pathname: string; onOpen: () => void }) {
   const dept = currentDept(pathname, data.depts);
-  const top = commonTop(data.user.isAdmin);
+  const top = withCounts(commonTop(data.user.isAdmin), data);
   // On a department page: its screens. Otherwise: the main screen of each of your departments (all, for admins).
   const middle: (NavLink & { dot?: string })[] = dept
     ? dept.links.slice(1)
@@ -467,17 +570,21 @@ function Rail({ data, pathname, onOpen }: { data: ShellData; pathname: string; o
         .filter((d) => d.links[1])
         .map((d) => ({ ...d.links[1], label: d.name, dot: TEAM_DOT[d.teamId] }));
   const shown = middle.slice(0, RAIL_MAX);
-  const org = bottomLinks(data.user.isAdmin).find((l) => l.href === "/org");
-  const active = activeHref(pathname, [...top, ...middle, ...(org ? [org] : [])].map((l) => l.href));
+  const bottom = bottomLinks(data.user.isAdmin).filter((l) => l.href === "/org" || l.href === "/contacts");
+  const active = activeHref(pathname, [...top, ...middle, ...bottom].map((l) => l.href));
 
   return (
-    <div className="flex h-full flex-col items-center pt-5 pb-3">
-      <div className="mb-2">
-        <SidebarToggle label="사이드바 열기" onClick={onOpen} />
-      </div>
-      <nav aria-label="주 메뉴 (접힘)" className="flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="flex h-full flex-col items-center pt-2 pb-3">
+      <nav aria-label="주 메뉴 (접힘)" className="flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto px-1 scrollbar-none [&::-webkit-scrollbar]:hidden">
         {top.map((l) => (
-          <RailItem key={l.href} href={l.href} label={l.label} icon={l.icon} active={l.href === active} />
+          <RailItem
+            key={l.href}
+            href={l.href}
+            label={l.label}
+            icon={l.icon}
+            active={l.href === active}
+            dot={l.count ? (l.alert ? "bg-admin-500" : "bg-brand-400") : undefined}
+          />
         ))}
         {shown.length > 0 && <span aria-hidden className="my-1.5 w-8 shrink-0 border-t border-side-line" />}
         {shown.map((l) => (
@@ -493,7 +600,9 @@ function Rail({ data, pathname, onOpen }: { data: ShellData; pathname: string; o
         )}
       </nav>
       <div className="mt-1 flex w-full shrink-0 flex-col items-center border-t border-side-line px-1 pt-2">
-        {org && <RailItem href={org.href} label={org.label} icon={org.icon} active={org.href === active} />}
+        {bottom.map((l) => (
+          <RailItem key={l.href} href={l.href} label={l.label} icon={l.icon} active={l.href === active} />
+        ))}
       </div>
     </div>
   );
@@ -514,19 +623,9 @@ export default function ShellFrame({ data, children }: { data: ShellData; childr
     return () => document.removeEventListener("keydown", onKey);
   }, [drawer]);
 
-  const bottom = bottomLinks(data.user.isAdmin);
-  const dept = currentDept(pathname, data.depts);
-  const tabs: NavLink[] =
-    data.mode === "admin" && matches(pathname, "/admin")
-      ? data.adminLinks
-      : dept
-        ? dept.links.slice(1) // the department's screens (공유용 stays in the sidebar)
-        : bottom.some((l) => matches(pathname, l.href))
-          ? bottom
-          : pathname.startsWith("/shared/")
-            ? []
-            : commonTop(data.user.isAdmin);
-
+  const admin = data.mode === "admin";
+  // Sidebars stick under the top bar, plus the 미리보기 strip (2.25rem) when it shows.
+  const sideBox = data.preview ? "top-23 h-[calc(100vh-5.75rem)]" : "top-14 h-[calc(100vh-3.5rem)]";
   const searchLinks = useMemo(
     () => [
       ...[...commonTop(data.user.isAdmin), ...bottomLinks(data.user.isAdmin)].map((l) => ({ ...l, group: "공통" })),
@@ -538,42 +637,72 @@ export default function ShellFrame({ data, children }: { data: ShellData; childr
   );
 
   return (
-    <div className={`flex min-h-screen ${data.mode === "admin" ? "mode-admin" : ""}`}>
-      <aside className={`sticky top-0 hidden h-screen w-64 shrink-0 border-r border-side-line bg-side ${collapsed ? "" : "md:block"}`}>
-        <Sidebar data={data} pathname={pathname} onClose={() => setCollapsed(true)} />
-      </aside>
-      {collapsed && (
-        <aside className="sticky top-0 hidden h-screen w-19 shrink-0 border-r border-side-line bg-side md:block">
-          <Rail data={data} pathname={pathname} onOpen={() => setCollapsed(false)} />
-        </aside>
+    // The frame (top bar + sidebar) shares one colour (--side: white · dark navy · admin red); content sits in a rounded panel.
+    <div className={`min-h-screen bg-side ${admin ? "mode-admin" : ""}`}>
+      {data.preview && (
+        // Always-visible strip in admin red: you are not seeing your own (admin) site.
+        <div className="mode-admin sticky top-0 z-40 flex h-9 items-center gap-3 bg-side px-4 text-xs text-white">
+          <Icon name="eye" className="size-4 shrink-0" />
+          <p className="min-w-0 flex-1 truncate">
+            <b>직원 화면 미리보기</b> · {data.preview.teamName} {data.preview.roleLabel}이(가) 보는 화면입니다
+          </p>
+          <PreviewPicker teams={data.previewTeams} preview={data.preview} label="다른 부서" />
+          <button type="button" onClick={() => stopPreview()} className="rounded-md bg-white px-2.5 py-1 font-bold text-admin-600 hover:bg-admin-50">
+            미리보기 끝내기
+          </button>
+        </div>
       )}
+      <header className={`sticky z-30 bg-side ${data.preview ? "top-9" : "top-0"}`}>
+        <div className="flex h-14 items-center gap-2 px-3 sm:gap-3 sm:px-4">
+          <MenuButton collapsed={collapsed} onOpenDrawer={() => setDrawer(true)} />
+          <Logo admin={admin} />
+          <div className="flex-1" />
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            {admin && data.previewTeams.length > 0 && (
+              <span className="hidden sm:inline">
+                <PreviewPicker teams={data.previewTeams} preview={null} />
+              </span>
+            )}
+            {data.user.isAdmin && !data.preview && <ModeToggle admin={admin} />}
+            <SearchBox links={searchLinks} />
+            <ThemeToggle />
+            <Bell notifications={data.notifications} />
+            <ProfileMenu {...data.user} mode={data.mode} />
+          </div>
+        </div>
+      </header>
+
+      <div className="flex">
+        <aside className={`sticky hidden w-56 shrink-0 ${sideBox} ${collapsed ? "" : "md:block"}`}>
+          <Sidebar data={data} pathname={pathname} />
+        </aside>
+        {collapsed && (
+          <aside className={`sticky hidden w-19 shrink-0 md:block ${sideBox}`}>
+            <Rail data={data} pathname={pathname} onOpen={() => setCollapsed(false)} />
+          </aside>
+        )}
+
+        <main className="min-h-[calc(100vh-3.5rem)] min-w-0 flex-1 border-line bg-ground px-4 py-8 sm:px-6 md:min-h-[calc(100vh-4.25rem)] md:border-t md:border-l lg:px-8">
+          {children}
+        </main>
+      </div>
 
       {drawer && (
         <div className="fixed inset-0 z-50 md:hidden">
           <button type="button" aria-label="메뉴 닫기" className="absolute inset-0 bg-black/50" onClick={() => setDrawer(false)} />
-          <aside className="absolute inset-y-0 left-0 w-72 bg-side shadow-xl">
-            <Sidebar data={data} pathname={pathname} onNavigate={() => setDrawer(false)} onClose={() => setDrawer(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-72 flex-col bg-side shadow-xl">
+            <div className="flex h-14 shrink-0 items-center gap-2 px-3">
+              <button type="button" onClick={() => setDrawer(false)} aria-label="메뉴 닫기" title="메뉴 닫기" className={iconButton}>
+                <Icon name="menu" className="size-5" />
+              </button>
+              <Logo admin={admin} />
+            </div>
+            <div className="min-h-0 flex-1">
+              <Sidebar data={data} pathname={pathname} onNavigate={() => setDrawer(false)} />
+            </div>
           </aside>
         </div>
       )}
-
-      <div className="flex min-w-0 flex-1 flex-col bg-ground">
-        <header className="sticky top-0 z-30 border-b border-line bg-surface">
-          <div className="flex h-16 items-center gap-4 pr-4 pl-3 sm:pr-6">
-            <MenuButton onOpenDrawer={() => setDrawer(true)} />
-            <Tabs links={tabs} otherHrefs={dept ? [dept.links[0].href] : []} pathname={pathname} />
-            <SearchBox links={searchLinks} />
-            <div className="flex shrink-0 items-center gap-2">
-              {data.mode === "admin" && (
-                <span className="hidden rounded-md bg-admin-500 px-2.5 py-1 text-xs font-bold text-white sm:inline">관리자 모드</span>
-              )}
-              <Bell />
-              <ProfileMenu {...data.user} mode={data.mode} />
-            </div>
-          </div>
-        </header>
-        <main className="min-w-0 flex-1 px-4 py-8 sm:px-6 lg:px-8">{children}</main>
-      </div>
     </div>
   );
 }

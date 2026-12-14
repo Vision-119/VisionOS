@@ -3,7 +3,7 @@ import { NoAccess } from "../../../../components/AppHeader";
 import { Loading } from "../../../../components/ui";
 import { requireUser } from "../../../../lib/auth";
 import { childTeams, getTeam } from "../../../../lib/org";
-import { canViewTeam, isAdmin } from "../../../../lib/permissions";
+import { canOpenTeamPages, isAdmin } from "../../../../lib/permissions";
 import type { User } from "../../../../types";
 
 /** Who may enter a department's pages. Returns a NoAccess message, or null if allowed. */
@@ -14,7 +14,8 @@ function denyReason(user: User, deptId: string): React.ReactNode | null {
     return isAdmin(user) || inDivision ? null : <NoAccess message={`${getTeam(deptId)?.name} 구성원만 볼 수 있습니다.`} />;
   }
   // A team: own team only (본부장 also sees the division's sub-teams). Admins can open every team's pages.
-  if (canViewTeam(user, deptId)) return null;
+  // 영업기획팀 is open to every team in 영업본부 (DIVISION_OPEN_TEAMS).
+  if (canOpenTeamPages(user, deptId)) return null;
   return <NoAccess message="소속 팀 페이지만 볼 수 있습니다. 다른 부서 화면은 그 부서가 공유하면 '공유 받은 화면'에서 볼 수 있습니다." />;
 }
 

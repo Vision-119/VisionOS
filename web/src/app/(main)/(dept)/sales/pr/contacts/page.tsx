@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { db } from "../../../../../../lib/db";
 import { smtpConfigured, smtpSender } from "../../../../../../lib/mailer";
 import { requireUser } from "../../../../../../lib/auth";
+import { listUsers } from "../../../../../../lib/repo/users";
 import MailAndContacts from "./MailAndContacts";
 
 export const metadata: Metadata = { title: "이메일·담당자 | 홍보팀" };
@@ -11,9 +12,10 @@ export const metadata: Metadata = { title: "이메일·담당자 | 홍보팀" };
 async function Content() {
   const user = await requireUser();
   const contacts = db.contacts.inTeam("pr");
+  const staff = await listUsers({ includeInactive: true });
   const sent = db.sentMails.inTeam("pr").map((m) => ({
     ...m,
-    senderName: db.users.byId(m.senderId)?.name ?? "알 수 없음",
+    senderName: staff.find((u) => u.id === m.senderId)?.name ?? (m.senderId === user.id ? user.name : "알 수 없음"),
   }));
 
   return (

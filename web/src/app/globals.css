@@ -88,6 +88,10 @@
   --side-line: #dde6ea;
   --side-active: #e8f6fb;
   --side-active-ink: #1d6f88;
+  /* 접힌 레일의 「지금 여기」 타일·라벨 */
+  --rail-active: #2e90aa;
+  --rail-active-ink: #ffffff;
+  --rail-label-active: #1d6f88;
   --accent: #33aad3;
   --button: #1d6f88;
   --button-hover: #16566a;
@@ -112,6 +116,9 @@
   --side-line: #1f3540;
   --side-active: #0f3a48;
   --side-active-ink: #7fccdf;
+  --rail-active: #2e90aa;
+  --rail-active-ink: #ffffff;
+  --rail-label-active: #7fccdf;
   --accent: #33aad3;
   --button: #7fccdf;
   --button-hover: #a8dcec;
@@ -128,6 +135,9 @@
   --side-line: #7f1d1d;
   --side-active: #ffffff;
   --side-active-ink: #991b1b;
+  --rail-active: #ffffff;
+  --rail-active-ink: #991b1b;
+  --rail-label-active: #ffffff;
   --accent: #991b1b;
 }
 .dark .mode-admin,
@@ -155,6 +165,9 @@
   --color-side-line: var(--side-line);
   --color-side-active: var(--side-active);
   --color-side-active-ink: var(--side-active-ink);
+  --color-rail-active: var(--rail-active);
+  --color-rail-active-ink: var(--rail-active-ink);
+  --color-rail-label-active: var(--rail-label-active);
   --color-accent: var(--accent);
   --color-button: var(--button);
   --color-button-hover: var(--button-hover);

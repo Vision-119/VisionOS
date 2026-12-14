@@ -1,17 +1,27 @@
 export type Role = "admin" | "leader" | "member";
 
+/**
+ * 권한 등급 (DB app_user.access_level, V10). The portal role comes from it: super_admin and admin → "admin",
+ * leader → "leader", member → "member". Only a 수퍼관리자 may change who is 관리자 or 수퍼관리자.
+ */
+export type AccessLevel = "super_admin" | "admin" | "leader" | "member";
+
 export type Team = {
   id: string;
   name: string;
   parentId?: string;
   /** URL folder when it differs from id (영업기획팀: /sales/visits). */
   slug?: string;
+  /** No 팀원/팀장 split: everyone sees the same screens (임원실: 대표·전무·이사). */
+  noRoles?: boolean;
+  /** 자회사 (소공·유디피시스): basic home only, no department pages yet. */
+  subsidiary?: boolean;
 };
 
 export type User = {
   id: string;
   name: string;
-  /** 직급, e.g. 차장 */
+  /** 직급, e.g. 차장 (app_user.position) */
   title: string;
   /** 내선번호 */
   ext: string;
@@ -19,6 +29,8 @@ export type User = {
   /** Extra addresses that sign in as this user, e.g. a Microsoft account UPN (name@v119n.onmicrosoft.com). */
   aliases?: string[];
   role: Role;
+  /** 수퍼관리자 (app_user.access_level = super_admin): may change who is 관리자. Off during a 미리보기. */
+  superAdmin?: boolean;
   /** null for admins who sit above the org chart (e.g. 대표님). */
   teamId: string | null;
   /** Technical account (e.g. 시스템 관리자) — hidden from the org chart. */

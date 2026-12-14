@@ -10,7 +10,7 @@ export type IconName =
   | "search" | "bell" | "moon" | "sun" | "menu" | "close" | "chevron" | "briefcase" | "doc" | "truck" | "gov"
   | "handshake" | "package" | "wrench" | "camera" | "clipboard" | "history" | "palette" | "hash" | "rule"
   | "book" | "mail" | "users" | "wallet" | "receipt" | "coin" | "alarm" | "id" | "flask" | "plug" | "badge"
-  | "target" | "shield" | "key" | "server" | "template" | "undo" | "log" | "eye" | "lock" | "panel";
+  | "target" | "shield" | "key" | "server" | "template" | "undo" | "log" | "eye" | "lock" | "panel" | "phone";
 
 export type Screen = {
   /** URL segment under the department ("" = the department's main page). */
@@ -42,9 +42,10 @@ export const topLinks = (isAdmin: boolean): NavLink[] =>
 
 /** Bottom of the sidebar — same for everyone, except `adminOnly` items (관리자 only). */
 export const COMMON_BOTTOM: NavLink[] = [
-  { href: "/menu-tree", label: "메뉴 트리", icon: "tree", adminOnly: true },
+  { href: "/menu-tree", label: "메뉴 트리", icon: "tree" },
   { href: "/flow", label: "업무 흐름도", icon: "flow" },
   { href: "/org", label: "조직도", icon: "org" },
+  { href: "/contacts", label: "비상연락망", icon: "phone" },
   { href: "/menu-check", label: "메뉴 점검", icon: "check", adminOnly: true },
 ];
 
@@ -69,7 +70,7 @@ export const DEPT_SCREENS: Record<string, Screen[]> = {
     { key: "projects/new", label: "새 사업 등록", icon: "doc", features: ["분납서 자동 채우기", "폴더 대기 등록"], built: true },
     { key: "documents", label: "서류 생성", icon: "clipboard", features: ["착수계", "출고요청서", "납품계", "준공계", "대금청구 세트"] },
     { key: "calendar", label: "납기·출고 캘린더", icon: "truck", features: ["납기", "출고"], shareable: true },
-    { key: "procurement", label: "조달", icon: "gov", features: ["납품요구 수신함", "MAS/식별번호", "만료 알림"], shareable: true },
+    { key: "procurement", label: "나라장터", icon: "gov", features: ["납품요구 수신함", "MAS/식별번호", "만료 알림"], shareable: true },
     { key: "clients", label: "거래처", icon: "handshake", features: ["발주처", "수요기관", "협력업체", "구매 이력"] },
     { key: "materials", label: "자재 발주·입고", icon: "package", features: ["발주", "입고"], shareable: true },
   ],
@@ -80,7 +81,7 @@ export const DEPT_SCREENS: Record<string, Screen[]> = {
     { key: "history", label: "AS 이력", icon: "history", features: ["현장 이력", "장비 이력"], shareable: true },
   ],
   "sales-planning": [
-    { key: "", label: "영업 기획", icon: "target", features: ["입찰 공고", "제안서", "영업 목표"], shareable: true },
+    { key: "", label: "영업기획 현황판", icon: "target", features: ["기사 목록", "영업분석", "영업보고 (방문 기록·계획)"], shareable: true, built: true },
   ],
   pr: [
     { key: "", label: "시안 요청함", icon: "palette", features: ["시안 요청", "진행 현황"], shareable: true },
