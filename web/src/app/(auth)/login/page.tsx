@@ -5,6 +5,7 @@ import { roleLabelIn, teamPath } from "../../../lib/org";
 import { microsoftEnabled } from "../../../lib/microsoft";
 import AuthCard from "../_components/AuthCard";
 import LoginForm from "../_components/LoginForm";
+import MicrosoftLoginLink from "../_components/MicrosoftLoginLink";
 
 export const metadata: Metadata = { title: "로그인 | Vision119 OS" };
 
@@ -14,6 +15,7 @@ const ERRORS: Record<string, string> = {
   ms_state: "로그인 세션이 만료되었습니다. 다시 시도해 주세요.",
   ms_failed: "Microsoft 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.",
   ms_unknown_user: "포털에 등록되지 않은 계정입니다. 관리자에게 문의하세요.",
+  expired: "로그인 시간이 끝났거나 계정 정보가 바뀌었습니다. 다시 로그인해 주세요.",
 };
 
 type SearchParams = Promise<{ error?: string }>;
@@ -47,11 +49,7 @@ export default function LoginPage({ searchParams }: { searchParams: SearchParams
               또는
               <span className="h-px flex-1 bg-gray-200" />
             </div>
-            {/* Plain <a>: this is an API route that redirects to Microsoft, not a page to prefetch. */}
-            <a
-              href="/api/auth/microsoft"
-              className="flex h-11 items-center justify-center gap-3 rounded-lg border border-line-strong bg-white font-bold text-ink transition-colors hover:bg-sunk"
-            >
+            <MicrosoftLoginLink className="flex h-11 items-center justify-center gap-3 rounded-lg border border-line-strong bg-white font-bold text-ink transition-colors hover:bg-sunk">
               <svg aria-hidden width="18" height="18" viewBox="0 0 21 21">
                 <rect x="1" y="1" width="9" height="9" fill="#f25022" />
                 <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
@@ -59,7 +57,7 @@ export default function LoginPage({ searchParams }: { searchParams: SearchParams
                 <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
               </svg>
               Microsoft 365 계정으로 로그인
-            </a>
+            </MicrosoftLoginLink>
           </>
         )}
 

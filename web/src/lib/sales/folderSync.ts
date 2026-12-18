@@ -97,6 +97,8 @@ export type FolderState = {
   docs: Record<string, true>;
   tag: string;
   name: string;
+  /** 우리 담당 ("이름 직책"), 폴더에 없으면 "" */
+  owner: string;
 };
 
 /** 폴더 하나가 말해 주는 사업 상태 (zNew + zDocs) */
@@ -124,7 +126,23 @@ export function folderState(item: ZItem): FolderState {
     S.forEach((s, i) => s.d.forEach((_, j) => (docs[`${i}-${j}`] = true)));
     stage = S.length - 1;
   }
-  return { status, stage, docs, tag: done ? (item.suffix as string) : "", name };
+  return { status, stage, docs, tag: done ? (item.suffix as string) : "", name, owner: ownerFromSubs(item.subs) };
+}
+
+/** 사업 연도: 경로의 「2026년 통신공사」 같은 폴더에서. 없으면 null (그때는 동기화 시각의 연도). */
+export function yearFromPath(path: string): number | null {
+  const m = String(path ?? "").normalize("NFC").match(/[\\/](\d{4})년[^\\/]*[\\/]/);
+  const y = m ? Number(m[1]) : NaN;
+  return y >= 2000 && y <= 2100 ? y : null;
+}
+
+/** 우리 담당: 사업 폴더 안 「00. 담당자_이름_직책」 하위 폴더 (02-sales-project 스킬이 만듦) → "이름 직책". 없으면 "". */
+export function ownerFromSubs(subs: string[] | undefined): string {
+  for (const s of subs ?? []) {
+    const m = s.normalize("NFC").match(/^\d+\.\s*담당자_([^_]+)(?:_(.+))?$/);
+    if (m) return [m[1].trim(), m[2]?.trim()].filter(Boolean).join(" ");
+  }
+  return "";
 }
 
 /** 기존 폴더 경로(이전 상태)와 새 폴더를 비교한 변경 목록 (zUpd) */

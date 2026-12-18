@@ -6,7 +6,7 @@ import { canMove, sideOf } from "../requests";
 import type { VisitInput } from "../sales/visits";
 import type { AccessLevel, User } from "../../types";
 import { changeStatus, createRequest, notificationsFor } from "./requests";
-import { createUser, loginLocked, MAX_FAILS_PER_EMAIL, recordAttempt, updateAccess } from "./users";
+import { createUser, loginLocked, MAX_FAILS_PER_EMAIL, recordAttempt, resetPassword, setPasswordHash, updateAccess } from "./users";
 import { createVisit, deleteVisit, setVisitStatus, updateVisit } from "./visits";
 
 const URL = process.env.TEST_DATABASE_URL;
@@ -54,6 +54,19 @@ describe.skipIf(!URL)("directory · login guard · requests · visits (DB)", () 
     await expect(db.query("INSERT INTO app_user (email, name, access_level) VALUES ('bad@example.test', 'x', 'owner')")).rejects.toThrow();
   });
 
+  it("password set/reset and status changes bump session_version (ending existing logins); level and team changes don't", async () => {
+    const p = await person("pr");
+    const version = async () => (await db.query("SELECT session_version FROM app_user WHERE id = $1", [p.id])).rows[0].session_version;
+    const v0 = await version();
+    expect(await setPasswordHash(p.id, "scrypt$test", db)).toBe(v0 + 1);
+    await resetPassword(p.id, null, db);
+    expect(await version()).toBe(v0 + 2);
+    await updateAccess(p.id, { level: "leader", teamId: "management", status: "active" }, null, db);
+    expect(await version()).toBe(v0 + 2);
+    await updateAccess(p.id, { level: "leader", teamId: "management", status: "leave" }, null, db);
+    expect(await version()).toBe(v0 + 3);
+  });
+
   it("moving someone into a department they already belong to as 부 소속 makes it the 주 소속", async () => {
     const p = await person("management");
     const pr = (await db.query("SELECT id FROM department WHERE app_key = 'pr'")).rows[0].id;
@@ -65,6 +78,20 @@ describe.skipIf(!URL)("directory · login guard · requests · visits (DB)", () 
   });
 
   /* ── 로그인 잠금 ── */
+
+  it("app_user.company_id follows the 주 소속 department's company (V13 trigger) and stays when the 소속 is removed", async () => {
+    const companyOf = async (id: string) =>
+      (await db.query("SELECT c.code FROM app_user u LEFT JOIN company c ON c.id = u.company_id WHERE u.id = $1", [id])).rows[0].code;
+    const p = await person("pr");
+    expect(await companyOf(p.id)).toBe("VISION");
+    await updateAccess(p.id, { level: "member", teamId: "sogong", status: "active" }, null, db);
+    expect(await companyOf(p.id)).toBe("SOGONG");
+    await updateAccess(p.id, { level: "member", teamId: "udpsys", status: "active" }, null, db);
+    expect(await companyOf(p.id)).toBe("UDPSYS");
+    await updateAccess(p.id, { level: "member", teamId: null, status: "active" }, null, db);
+    expect(await companyOf(p.id)).toBe("UDPSYS");
+    expect(await companyOf((await person(null)).id)).toBeNull();
+  });
 
   it("locks an address after repeated failures, and a success resets it", async () => {
     const email = `lock-${tag()}@example.test`;

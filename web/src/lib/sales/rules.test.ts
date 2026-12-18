@@ -37,7 +37,7 @@ describe("sales rules", () => {
   });
 
   it("groups cons under the gong tab", () => {
-    expect(TAB_OF.cons).toBe("gong");
+    expect(TAB_OF.cons).toBe("cons");
   });
 
   it("uses LEAD stages for lead status", () => {

@@ -37,7 +37,16 @@ export function isLocalDb(connectionString: string | undefined = process.env.DAT
 
 // Pool 은 첫 쿼리 때 연결하므로 가져오기만 해서는 DB 에 닿지 않는다.
 // DATABASE_URL 은 사내/개발 PC 의 .env 에서 읽는다 (값은 코드에 두지 않음).
-export const pool: Pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: sslFor(process.env.DATABASE_URL),
-});
+// 개발 중에는 코드가 다시 불러와질 때마다 새 Pool 이 생기지 않도록 globalThis 에 하나만 둔다.
+// 연결이 10초 안에 안 되면 기다리지 않고 실패한다(기본값은 끝없이 기다림).
+const g = globalThis as typeof globalThis & { __vosPool?: Pool };
+export const pool: Pool =
+  g.__vosPool ??
+  (g.__vosPool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: sslFor(process.env.DATABASE_URL),
+    connectionTimeoutMillis: 10_000,
+    keepAlive: true,
+  }));
+// 서버가 쉬던 연결을 끊으면 Pool 이 'error' 를 낸다. 잡지 않으면 프로세스가 죽는다.
+if (!pool.listenerCount("error")) pool.on("error", (e) => console.error("[db] idle client error:", e.message));

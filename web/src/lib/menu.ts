@@ -66,11 +66,14 @@ export const DEPT_SCREENS: Record<string, Screen[]> = {
     { key: "hr", label: "인사", icon: "id", features: ["연차", "출장", "인사 기록"] },
   ],
   sales: [
-    { key: "", label: "사업 현황판", icon: "briefcase", features: ["진행·멈춘 사업", "단계별 파이프라인"], shareable: true, built: true },
+    // 2026-12-15: 첫 화면 = 영업팀 현황(대시보드), 사업 현황판은 /sales/projects (위쪽 탭 = 5유형).
+    { key: "", label: "영업팀 현황", icon: "chart", features: ["진행 중 사업 · 분류별(5유형) · 입금 대기", "담당자 현황"], shareable: true, built: true },
+    { key: "projects", label: "사업 현황판", icon: "briefcase", features: ["공사 · 물품 · 용역 · 일반공사 · 납품 탭", "단계별 진행 · 담당자 · 검색"], shareable: true, built: true },
     { key: "projects/new", label: "새 사업 등록", icon: "doc", features: ["분납서 자동 채우기", "폴더 대기 등록"], built: true },
     { key: "documents", label: "서류 생성", icon: "clipboard", features: ["착수계", "출고요청서", "납품계", "준공계", "대금청구 세트"] },
     { key: "calendar", label: "납기·출고 캘린더", icon: "truck", features: ["납기", "출고"], shareable: true },
-    { key: "procurement", label: "나라장터", icon: "gov", features: ["납품요구 수신함", "MAS/식별번호", "만료 알림"], shareable: true },
+    // 공공 API 중 「이미 우리 것」(우리 사업자번호 납품요구·우리 품목 계약)은 여기, 새 사업 찾기용은 영업분석 (2026-12-15).
+    { key: "procurement", label: "나라장터", icon: "gov", features: ["납품요구 수신함", "납품요구 자동 감지 (API) → 사업 등록 초안", "MAS/식별번호", "우리 품목 계약·인증 만료 알림 (API)"], shareable: true },
     { key: "clients", label: "거래처", icon: "handshake", features: ["발주처", "수요기관", "협력업체", "구매 이력"] },
     { key: "materials", label: "자재 발주·입고", icon: "package", features: ["발주", "입고"], shareable: true },
   ],
@@ -81,7 +84,11 @@ export const DEPT_SCREENS: Record<string, Screen[]> = {
     { key: "history", label: "AS 이력", icon: "history", features: ["현장 이력", "장비 이력"], shareable: true },
   ],
   "sales-planning": [
-    { key: "", label: "영업기획 현황판", icon: "target", features: ["기사 목록", "영업분석", "영업보고 (방문 기록·계획)"], shareable: true, built: true },
+    // 흐름 (2026-12-15): 자료(기사 목록·공공 API·예산안 …) → 영업분석(보고 갈지 결정) → 영업보고(방문·기록).
+    // 계약되면 영업팀(사업 현황판)이 수행. 사람이 보는 건 영업분석이고, 자료는 그 근거로만 펼쳐 본다.
+    { key: "", label: "영업 현황판", icon: "target", features: ["자료 → 영업분석 → 영업보고 흐름 요약", "새 분석 대상", "다가오는 방문"], shareable: true, built: true },
+    { key: "analysis", label: "영업분석", icon: "chart", features: ["지자체별 영업 대상 (A·B·C 우선순위)", "근거 자료 펼쳐 보기: 기사 · 공공 API(입찰공고·사전규격·발주계획·전 업체 납품) · 예산안", "「방문하기」→ 영업보고에 계획으로 추가 / 「보류」", "자료 수집 로그"], shareable: true },
+    { key: "report", label: "영업보고", icon: "clipboard", features: ["방문 기록·계획", "기관별 영업 단계 (영업중·계약·중단)"], shareable: true, built: true },
   ],
   pr: [
     { key: "", label: "시안 요청함", icon: "palette", features: ["시안 요청", "진행 현황"], shareable: true },

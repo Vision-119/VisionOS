@@ -16,7 +16,7 @@ const FAILED = "저장하지 못했습니다. 잠시 뒤 다시 시도하세요.
 const GONE = "이미 지워졌거나 없는 기록입니다.";
 // 다녀온 기록(완료·못만남)은 더하기만: 작성자 본인과 관리자만 잘못 적은 것을 고친다. 다시 갔으면 새 기록으로 더한다.
 const LOCKED = "다녀온 기록은 작성자 본인만 고칠 수 있습니다. 다시 방문했다면 「+ 방문」으로 새 기록을 더하세요.";
-const PATH = "/sales/visits";
+const PATH = "/sales/planning"; // 현황판 요약 + 영업보고 (아래 화면 모두)
 
 /** The writer, or the error to show (not 영업본부 · a test account on the shared DB). */
 async function writer(): Promise<{ email: string; name: string; admin: boolean } | { error: string }> {
@@ -50,7 +50,7 @@ export async function saveVisitAction(_prev: VisitActionState, form: FormData): 
     logFail("save", e);
     return { error: FAILED };
   }
-  revalidatePath(PATH);
+  revalidatePath(PATH, "layout");
   return { ok: true, status: parsed.value.status, date: parsed.value.date };
 }
 
@@ -66,7 +66,7 @@ export async function setVisitStatusAction(id: string, status: VisitStatus): Pro
     logFail("status", e);
     return { error: FAILED };
   }
-  revalidatePath(PATH);
+  revalidatePath(PATH, "layout");
   return { ok: true, status };
 }
 
@@ -80,7 +80,7 @@ export async function deleteVisitAction(id: string): Promise<VisitActionState> {
     logFail("delete", e);
     return { error: FAILED };
   }
-  revalidatePath(PATH);
+  revalidatePath(PATH, "layout");
   return { ok: true };
 }
 
@@ -98,6 +98,6 @@ export async function setTargetStageAction(region: string, org: string, stage: T
     logFail("stage", e);
     return { error: FAILED };
   }
-  revalidatePath(PATH);
+  revalidatePath(PATH, "layout");
   return { ok: true };
 }

@@ -279,3 +279,22 @@ describe("folderState", () => {
     expect(s.docs).toEqual({ "0-0": true, "2-2": true });
   });
 });
+
+describe("ownerFromSubs (00. 담당자_이름_직책)", () => {
+  it("reads name and position", async () => {
+    const { ownerFromSubs } = await import("./folderSync");
+    expect(ownerFromSubs(["01. 견적서", "00. 담당자_김수민_주임"])).toBe("김수민 주임");
+    expect(ownerFromSubs(["00.담당자_김본"])).toBe("김본");
+    expect(ownerFromSubs(["01. 견적서"])).toBe("");
+    expect(ownerFromSubs(undefined)).toBe("");
+  });
+});
+
+describe("yearFromPath", () => {
+  it("reads the year folder", async () => {
+    const { yearFromPath } = await import("./folderSync");
+    expect(yearFromPath("Z:\\02.영업본부\\2021년 통신공사\\A. 납품\\네오텍\\01. 견적")).toBe(2021);
+    expect(yearFromPath("Z:/02.영업본부/2027년 전기공사/B. 공사/x/01. y")).toBe(2027);
+    expect(yearFromPath("Z:\\02.영업본부\\B. 공사\\01. 2026년도 사업")).toBeNull();
+  });
+});

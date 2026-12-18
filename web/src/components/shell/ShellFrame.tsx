@@ -14,7 +14,22 @@ import PreviewPicker, { type PreviewState, type PreviewTeam } from "./PreviewPic
 
 /** count: number shown at the right; alert: show it red (요청함 with late requests). */
 export type SideLink = NavLink & { count?: number; alert?: boolean };
-export type DeptSection = { teamId: string; name: string; links: SideLink[] };
+/** division: the division the department belongs to (itself for a division); departments of one division fold together. */
+export type DeptSection = { teamId: string; name: string; division?: string; links: SideLink[] };
+
+// 묶음 안에서 맨 위에 올 부서 (2026-12-15: 영업기획팀을 영업본부 위로). 나머지는 원래 순서.
+const SECTION_FIRST = ["sales-planning"];
+// 본부 묶음: 위에 본부 이름 구분선 + 본부 대시보드(부서 묶음 바깥), 아래에 부서들.
+const DIVISION_DASHBOARD: Record<string, { title: string; link: SideLink }> = {
+  sales: { title: "영업본부", link: { href: "/sales/dashboard", label: "영업본부 대시보드", icon: "chart" } },
+};
+// 묶음 안에서 본부 자신의 메뉴(사업 현황판 등 계약 사업 수행)는 「영업팀」으로 부른다 (2026-12-15). 조직도 이름은 그대로.
+const SECTION_NAME: Record<string, string> = { sales: "영업팀" };
+const sectionName = (s: DeptSection, grouped: boolean) => (grouped ? (SECTION_NAME[s.teamId] ?? s.name) : s.name);
+function sortSections(list: DeptSection[]): DeptSection[] {
+  const rank = (s: DeptSection) => (SECTION_FIRST.includes(s.teamId) ? SECTION_FIRST.indexOf(s.teamId) : SECTION_FIRST.length);
+  return [...list].sort((a, b) => rank(a) - rank(b));
+}
 export type ReceivedLink = { href: string; label: string; teamId: string; teamName: string };
 
 export type ShellData = {
@@ -23,10 +38,10 @@ export type ShellData = {
   /** Departments for the preview picker; empty unless the real user is an admin. */
   previewTeams: PreviewTeam[];
   mode: "work" | "admin";
-  user: { name: string; title: string; email: string; ext: string; roleLabel: string; team: string; isAdmin: boolean };
+  user: { name: string; title: string; email: string; ext: string; roleLabel: string; team: string; isAdmin: boolean; teamId: string | null };
   /** Every department section this user may open, by team id. */
   depts: Record<string, DeptSection>;
-  /** Sections shown when not on a department page (the user's own department). */
+  /** Sections shown when not on a department page (the user's own department, or every department of their division). */
   homeDepts: string[];
   received: ReceivedLink[];
   adminLinks: NavLink[];
@@ -233,7 +248,15 @@ function Sidebar({
   // On a department page: that department's menu. Otherwise: your own department(s) — or, in
   // 관리자 모드 and for admins with no team of their own, a list of every department.
   const allDepts = admin || (data.user.isAdmin && !data.homeDepts.length);
-  const sections = dept ? [dept] : allDepts ? [] : data.homeDepts.map((id) => data.depts[id]).filter(Boolean);
+  // On a page of a division (영업본부 or one of its teams): every department of that division, as folding groups.
+  const group = dept?.division ? Object.values(data.depts).filter((d) => d.division === dept.division) : [];
+  const sections = sortSections(
+    dept ? (group.length > 1 ? group : [dept]) : allDepts ? [] : data.homeDepts.map((id) => data.depts[id]).filter(Boolean),
+  );
+  // The group that starts open: the department we're on, else the user's own team.
+  const openTeam = sections.some((s) => s.teamId === dept?.teamId) ? dept!.teamId : (sections.find((s) => s.teamId === data.user.teamId) ?? sections[0])?.teamId;
+  const divisionTop = sections.length > 1 && sections[0].division ? DIVISION_DASHBOARD[sections[0].division] : undefined;
+  const dashboard = divisionTop?.link;
   // Only departments that have a screen (자회사 have none yet, just 공유용).
   const deptList = allDepts && !dept ? Object.values(data.depts).filter((d) => d.links[1]) : [];
   const adminSection = admin ? data.adminLinks : [];
@@ -243,6 +266,7 @@ function Sidebar({
   const all = [
     ...topLinks,
     ...adminSection,
+    ...(dashboard ? [dashboard] : []),
     ...sections.flatMap((s) => s.links),
     ...deptList.map((d) => d.links[1]),
     ...(admin ? [] : data.received),
@@ -293,18 +317,53 @@ function Sidebar({
           </>
         )}
 
-        {sections.map((s) => (
-          <div key={s.teamId}>
-            <SectionTitle collapsed={collapsed}>{s.name}</SectionTitle>
-            <ul className="flex flex-col gap-0.5">
-              {s.links.map((l) => (
-                <li key={l.href}>
-                  <SideItem link={l} active={l.href === active} collapsed={collapsed} />
-                </li>
-              ))}
-            </ul>
+        {divisionTop && dashboard && (
+          <>
+          <div className="mt-4 mb-1 flex items-center gap-2 px-2.5" role="separator" aria-label={divisionTop.title}>
+            {!collapsed && <span className="text-[11px] font-semibold tracking-wide text-side-muted">{divisionTop.title}</span>}
+            <span className="flex-1 border-t border-side-line" />
           </div>
-        ))}
+          <ul className="flex flex-col gap-0.5">
+            <li>
+              <SideItem link={dashboard} active={dashboard.href === active} collapsed={collapsed} />
+            </li>
+          </ul>
+          </>
+        )}
+
+        {sections.length > 1 && !collapsed
+          ? sections.map((s) => (
+              // A division's departments fold: the open one shows its menu, the others just their name.
+              <details key={s.teamId} open={s.teamId === openTeam} className="group/sec">
+                <summary className="mt-3 mb-1 flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 py-0.5 text-[12px] font-medium text-side-muted hover:bg-white/5 [&::-webkit-details-marker]:hidden">
+                  <Icon name="chevron" className="size-3 shrink-0 transition-transform group-open/sec:rotate-90" />
+                  <span aria-hidden className={`size-2 shrink-0 rounded-full ${TEAM_DOT[s.teamId] ?? "bg-gray-400"}`} />
+                  <span className="truncate">{sectionName(s, true)}</span>
+                </summary>
+                <ul className="flex flex-col gap-0.5">
+                  {s.links.map((l) => (
+                    <li key={l.href}>
+                      <SideItem link={l} active={l.href === active} collapsed={collapsed} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ))
+          : // Icon rail (or a single department): only the open department's menu, flat.
+            sections
+              .filter((s) => sections.length === 1 || s.teamId === openTeam)
+              .map((s) => (
+                <div key={s.teamId}>
+                  <SectionTitle collapsed={collapsed}>{sectionName(s, sections.length > 1)}</SectionTitle>
+                  <ul className="flex flex-col gap-0.5">
+                    {s.links.map((l) => (
+                      <li key={l.href}>
+                        <SideItem link={l} active={l.href === active} collapsed={collapsed} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
 
         {data.mode === "work" && (
           <>

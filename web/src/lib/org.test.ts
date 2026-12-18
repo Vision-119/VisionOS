@@ -7,7 +7,7 @@ describe("deptHref", () => {
     expect(deptHref("sales")).toBe("/sales");
     expect(deptHref("pr")).toBe("/sales/pr");
     expect(deptHref("tech-sales")).toBe("/sales/tech-sales");
-    expect(deptHref("sales-planning")).toBe("/sales/visits");
+    expect(deptHref("sales-planning")).toBe("/sales/planning");
   });
 
   it("top-level teams use their id", () => {
@@ -16,6 +16,6 @@ describe("deptHref", () => {
 
   it("screen links follow the slug", () => {
     expect(screenHref("tech-sales", "field")).toBe("/sales/tech-sales/field");
-    expect(screenHref("sales-planning", "")).toBe("/sales/visits");
+    expect(screenHref("sales-planning", "")).toBe("/sales/planning");
   });
 });

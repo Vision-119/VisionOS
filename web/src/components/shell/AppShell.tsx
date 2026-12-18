@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { getPreview, getRealSession, getSession } from "../../lib/auth";
 import { ADMIN_LINKS, homeDeptIds, screenHref, screensOf, sharedViewHref, shareHref, teamName } from "../../lib/menu";
 import { childTeams, getTeam, ORG, roleLabelIn, teamPath } from "../../lib/org";
-import { canOpenTeamPages, DIVISION_OPEN_TEAMS, isAdmin } from "../../lib/permissions";
+import { canOpenTeamPages, isAdmin } from "../../lib/permissions";
 import { notificationsFor, requestCounts } from "../../lib/repo/requests";
 import { receivingTeams } from "../../lib/requests";
 import { isUuid } from "../../lib/repo/users";
@@ -17,9 +17,12 @@ export type ShellMode = "work" | "admin";
 function deptSection(teamId: string): DeptSection {
   const screens = screensOf(teamId);
   const sharedCount = screens.filter((s) => s.shareable && shareState(teamId, s.key).targets.length).length;
+  const team = getTeam(teamId);
   return {
     teamId,
     name: teamName(teamId),
+    // The division this department belongs to (itself for a division like 영업본부): the sidebar groups by it.
+    division: team?.parentId ?? (childTeams(teamId).length ? teamId : undefined),
     links: [
       { href: shareHref(teamId), label: "공유용", icon: "share", count: sharedCount || undefined },
       ...screens.map((s) => ({ href: screenHref(teamId, s.key), label: s.label, icon: s.icon })),
@@ -38,14 +41,15 @@ function viewableDepts(user: User) {
 }
 
 /**
- * The division's sidebar section also lists the screens of its division-open sub-teams
- * (영업본부 → 영업기획 현황판), so 기술영업팀·홍보팀 find them without being in that team.
+ * Sidebar sections on the home screen: someone in a division (영업본부 or one of its teams) gets every
+ * department of that division they may open, as folding groups; everyone else their own department.
  */
-function withOpenTeams(section: DeptSection, homeDepts: string[]): DeptSection {
-  const extra = childTeams(section.teamId)
-    .filter((t) => DIVISION_OPEN_TEAMS.includes(t.id) && !homeDepts.includes(t.id))
-    .flatMap((t) => screensOf(t.id).map((s) => ({ href: screenHref(t.id, s.key), label: s.label, icon: s.icon })));
-  return extra.length ? { ...section, links: [...section.links, ...extra] } : section;
+function homeSections(user: User, viewable: string[]): string[] {
+  const team = getTeam(user.teamId);
+  if (!team) return [];
+  const division = team.parentId ?? (childTeams(team.id).length ? team.id : undefined);
+  const ids = division ? [division, ...childTeams(division).map((t) => t.id)] : homeDeptIds(user);
+  return ids.filter((id) => viewable.includes(id) && screensOf(id).length > 0);
 }
 
 /**
@@ -96,7 +100,7 @@ function buildShellData(
 ): ShellData {
   const viewable = viewableDepts(user);
   // A team with no screens (자회사) gets no sidebar section — they see the common menu only.
-  const homeDepts = homeDeptIds(user).filter((id) => viewable.includes(id) && screensOf(id).length > 0);
+  const homeDepts = homeSections(user, viewable);
   return {
     preview,
     previewTeams: realAdmin ? previewTeams() : [],
@@ -109,10 +113,11 @@ function buildShellData(
       roleLabel: roleLabelIn(user.teamId, user.role),
       team: teamPath(user.teamId),
       isAdmin: isAdmin(user),
+      teamId: user.teamId ?? null,
     },
     // Teams without screens (자회사) have no pages to list: leave them out of the sidebar data.
     depts: Object.fromEntries(
-      viewable.filter((id) => screensOf(id).length > 0).map((id) => [id, withOpenTeams(deptSection(id), homeDepts)]),
+      viewable.filter((id) => screensOf(id).length > 0).map((id) => [id, deptSection(id)]),
     ),
     homeDepts,
     received: receivedShares(user).map((s) => ({

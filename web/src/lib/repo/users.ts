@@ -16,17 +16,17 @@ export const ACCESS_LEVELS: AccessLevel[] = ["super_admin", "admin", "leader", "
 export const isAdminLevel = (l: AccessLevel) => l === "super_admin" || l === "admin";
 const roleOf = (l: AccessLevel): Role => (isAdminLevel(l) ? "admin" : l);
 
-export type DirectoryUser = User & { level: AccessLevel; status: UserStatus; company: string | null; lastLoginAt: string | null; hasPassword: boolean };
+export type DirectoryUser = User & { level: AccessLevel; status: UserStatus; company: string | null; lastLoginAt: string | null; hasPassword: boolean; sessionVersion: number };
 
 const SELECT = `
   SELECT u.id, u.email, u.name, coalesce(u.position, '') AS position, u.access_level,
-         coalesce(u.ext, '') AS ext, u.login_aliases, u.is_system, u.status, u.last_login_at,
-         (u.password_hash IS NOT NULL) AS has_password,
+         coalesce(u.ext, '') AS ext, u.is_system, u.status, u.last_login_at,
+         (u.password_hash IS NOT NULL) AS has_password, u.session_version,
          d.app_key AS team_id, c.code AS company
     FROM app_user u
     LEFT JOIN user_membership m ON m.user_id = u.id AND m.is_primary
     LEFT JOIN department d ON d.id = m.department_id
-    LEFT JOIN company c ON c.id = d.company_id`;
+    LEFT JOIN company c ON c.id = u.company_id`;
 
 function toUser(r: Row): DirectoryUser {
   const level = r.access_level as AccessLevel;
@@ -36,7 +36,6 @@ function toUser(r: Row): DirectoryUser {
     name: r.name,
     title: r.position,
     ext: r.ext,
-    aliases: r.login_aliases ?? [],
     role: roleOf(level),
     level,
     superAdmin: level === "super_admin" || undefined,
@@ -46,6 +45,7 @@ function toUser(r: Row): DirectoryUser {
     company: r.company ?? null,
     lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
     hasPassword: r.has_password,
+    sessionVersion: r.session_version,
   };
 }
 
@@ -56,13 +56,13 @@ export const getUserById = cache(async (id: string): Promise<DirectoryUser | nul
   return rows[0] ? toUser(rows[0]) : null;
 });
 
-/** The active user who signs in with this address (main email or a login alias). */
+/** The active user who signs in with this address (app_user.email; V12 removed login aliases). */
 export async function findUserByLogin(email: string, db: Db = pool): Promise<DirectoryUser | null> {
   const e = email.trim().toLowerCase();
   if (!e) return null;
   // Test accounts (…@vos.test) only sign in from lib/testAccounts.ts, never from the database.
   if (e.endsWith("@vos.test")) return null;
-  const rows = await q(db, `${SELECT} WHERE (u.email = $1 OR $1 = ANY (u.login_aliases)) AND u.status = 'active' LIMIT 1`, [e]);
+  const rows = await q(db, `${SELECT} WHERE lower(u.email) = $1 AND u.status = 'active' LIMIT 1`, [e]);
   return rows[0] ? toUser(rows[0]) : null;
 }
 
@@ -83,18 +83,26 @@ export async function getPasswordHash(id: string, db: Db = pool): Promise<string
   return (rows[0]?.password_hash as string | null) ?? null;
 }
 
-/** Saves a new password hash (first login, or a reset). The hash itself never goes to the audit log. */
-export async function setPasswordHash(id: string, hash: string, db: Db = pool): Promise<void> {
-  await withTx(db, async (tx) => {
-    await q(tx, "UPDATE app_user SET password_hash = $2, password_set_at = now(), updated_at = now() WHERE id = $1", [id, hash]);
+/** Saves a new password hash (first login, or a reset). The hash itself never goes to the audit log.
+ * Ends every other login of this person; returns the new session version for the caller's own cookie. */
+export async function setPasswordHash(id: string, hash: string, db: Db = pool): Promise<number> {
+  return withTx(db, async (tx) => {
+    const rows = await q(
+      tx,
+      `UPDATE app_user SET password_hash = $2, password_set_at = now(), session_version = session_version + 1, updated_at = now()
+        WHERE id = $1 RETURNING session_version`,
+      [id, hash],
+    );
     await audit(id, "password_set", "app_user", id, {}, tx);
+    return rows[0].session_version as number;
   });
 }
 
-/** 관리자: clears the password so the person signs in with the temporary password and chooses a new one. */
+/** 관리자: clears the password so the person signs in with the temporary password and chooses a new one.
+ * Every browser where they were signed in is signed out. */
 export async function resetPassword(id: string, actorId: string | null, db: Db = pool): Promise<void> {
   await withTx(db, async (tx) => {
-    await q(tx, "UPDATE app_user SET password_hash = NULL, password_set_at = NULL, updated_at = now() WHERE id = $1", [id]);
+    await q(tx, "UPDATE app_user SET password_hash = NULL, password_set_at = NULL, session_version = session_version + 1, updated_at = now() WHERE id = $1", [id]);
     await audit(actorId, "password_reset", "app_user", id, {}, tx);
   });
 }
@@ -181,6 +189,7 @@ async function writeAccess(tx: Db, id: string, a: AccessChange): Promise<void> {
   await q(
     tx,
     `UPDATE app_user SET access_level = $2, status = $3, left_on = CASE WHEN $3 = 'retired' THEN coalesce(left_on, current_date) END,
+            session_version = session_version + (status IS DISTINCT FROM $3)::int,
             updated_at = now() WHERE id = $1`,
     [id, a.level, a.status],
   );

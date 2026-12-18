@@ -4,6 +4,7 @@ import { db } from "../../../../../../lib/db";
 import { smtpConfigured, smtpSender } from "../../../../../../lib/mailer";
 import { requireUser } from "../../../../../../lib/auth";
 import { listUsers } from "../../../../../../lib/repo/users";
+import { canViewTeam } from "../../../../../../lib/permissions";
 import MailAndContacts from "./MailAndContacts";
 
 export const metadata: Metadata = { title: "이메일·담당자 | 홍보팀" };
@@ -28,6 +29,7 @@ async function Content() {
         smtpConfigured={smtpConfigured}
         sender={smtpSender}
         replyTo={user.email}
+        canEdit={canViewTeam(user, "pr")}
       />
     </>
   );

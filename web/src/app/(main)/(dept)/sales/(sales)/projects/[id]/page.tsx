@@ -55,6 +55,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           <Card title="기본 정보">
             <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <Fact label="발주처">{p.client || "-"}</Fact>
+              <Fact label="사업번호">{p.projectNo || "-"}</Fact>
               <Fact label="계약번호">{p.contractNo ?? "-"}</Fact>
               <Fact label="계약일">{p.contractDate ?? "-"}</Fact>
               <Fact label="납기">{p.dueDate ?? "-"}</Fact>

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { encodeSession, SESSION_COOKIE, SESSION_COOKIE_OPTIONS } from "../../../../../lib/auth";
+import { sessionCookie } from "../../../../../lib/auth";
 import { findUserByLogin, recordLogin } from "../../../../../lib/repo/users";
 import { exchangeCodeForEmails, MS_STATE_COOKIE, redirectUri, type OAuthState } from "../../../../../lib/microsoft";
 
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
 
   if (params.get("error")) return fail("ms_cancelled");
 
-  let saved: OAuthState | null = null;
+  let saved: (OAuthState & { remember?: boolean }) | null = null;
   try {
     saved = JSON.parse(request.cookies.get(MS_STATE_COOKIE)?.value ?? "null");
   } catch {}
@@ -39,6 +39,6 @@ export async function GET(request: NextRequest) {
   await recordLogin(user.id, "microsoft");
   const res = NextResponse.redirect(new URL("/", request.url));
   res.cookies.delete({ name: MS_STATE_COOKIE, path: "/api/auth/microsoft" });
-  res.cookies.set(SESSION_COOKIE, encodeSession(user.id), SESSION_COOKIE_OPTIONS);
+  res.cookies.set(sessionCookie(user.id, user.sessionVersion, saved.remember === true));
   return res;
 }

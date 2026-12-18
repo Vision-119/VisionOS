@@ -10,7 +10,7 @@ export type Team = {
   id: string;
   name: string;
   parentId?: string;
-  /** URL folder when it differs from id (영업기획팀: /sales/visits). */
+  /** URL folder when it differs from id (영업기획팀: /sales/planning). */
   slug?: string;
   /** No 팀원/팀장 split: everyone sees the same screens (임원실: 대표·전무·이사). */
   noRoles?: boolean;
@@ -26,8 +26,6 @@ export type User = {
   /** 내선번호 */
   ext: string;
   email: string;
-  /** Extra addresses that sign in as this user, e.g. a Microsoft account UPN (name@v119n.onmicrosoft.com). */
-  aliases?: string[];
   role: Role;
   /** 수퍼관리자 (app_user.access_level = super_admin): may change who is 관리자. Off during a 미리보기. */
   superAdmin?: boolean;

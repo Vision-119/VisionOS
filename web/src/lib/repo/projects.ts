@@ -3,7 +3,7 @@
 // 원가·수수료·단가·마진·급여 값은 읽지도 기록하지도 않는다.
 import { Pool } from "pg";
 import { isLocalDb, pool, type Db } from "../pg";
-import { folderState, planSync, type KnownProject, type SyncAction, type ZItem, type ZPayload } from "../sales/folderSync";
+import { folderState, planSync, yearFromPath, type KnownProject, type SyncAction, type ZItem, type ZPayload } from "../sales/folderSync";
 import { fromSchema, stagesOf, toSchema, type ArtifactType, type BoardStatus } from "../sales/rules";
 
 export type Actor = { email: string; name: string };
@@ -22,6 +22,15 @@ export type ProjectListItem = {
   nasPath: string | null;
   docsDone: number;
   docsTotal: number;
+  /** 우리 담당: 지정된 직원 이름, 없으면 폴더의 「00. 담당자_이름_직책」, 없으면 "" (미지정) */
+  owner: string;
+  /** 사업 연도 (폴더의 「2026년 통신공사」 등) */
+  year: number;
+  /** 발주처 부서(과), 폴더 번호 ("03") — 없으면 "" */
+  dept: string;
+  folderNo: string;
+  /** 사업번호 (예: VM26-206-SG) — 없으면 "" */
+  projectNo: string;
   updatedAt: string;
 };
 
@@ -61,7 +70,11 @@ export const DB_UNAVAILABLE = "DB_UNAVAILABLE";
 export function asDbError(e: unknown): unknown {
   const code = (e as { code?: unknown })?.code;
   if (e instanceof AggregateError || (typeof code === "string" && CONN_CODES.has(code))) {
-    return new Error(DB_UNAVAILABLE);
+    // 원래 원인(코드·주소)은 서버 로그에만 남긴다 — 화면에는 DB_UNAVAILABLE 만 간다.
+    const parts = e instanceof AggregateError ? e.errors : [e];
+    const why = parts.map((x) => [(x as { code?: string })?.code, (x as { address?: string })?.address, (x as Error)?.message].filter(Boolean).join(" ")).join(" | ");
+    console.error("[db] unavailable:", why || String(e));
+    return new Error(DB_UNAVAILABLE, { cause: e });
   }
   return e;
 }
@@ -139,12 +152,14 @@ const SYNC_LOCK_KEY = "7420220001";
 const iso = (v: unknown): string => (v instanceof Date ? v.toISOString() : String(v));
 
 const LIST_SELECT = `
-  SELECT p.id, p.name, p.biz_type, p.case_code, p.status, p.stage, p.basic_info,
+  SELECT p.id, p.project_no, p.name, p.year, p.biz_type, p.case_code, p.status, p.stage, p.basic_info,
          to_char(p.due_date, 'YYYY-MM-DD') AS due_date, to_char(p.contract_date, 'YYYY-MM-DD') AS contract_date,
          p.folder_link, p.nas_path, p.candidate_path, p.contract_no, p.client_contact, p.updated_at,
-         COALESCE(o.name, '') AS client
+         COALESCE(o.name, '') AS client,
+         TRIM(COALESCE(ou.name, '') || ' ' || COALESCE(ou.position, '')) AS owner_user
     FROM project p
-    LEFT JOIN organization o ON o.id = p.client_org_id`;
+    LEFT JOIN organization o ON o.id = p.client_org_id
+    LEFT JOIN app_user ou ON ou.id = p.owner_user_id`;
 
 /** 행 → 목록 항목. biz_type 을 못 읽으면 null (id 만 경고). */
 function toListItem(r: Row): ProjectListItem | null {
@@ -171,6 +186,11 @@ function toListItem(r: Row): ProjectListItem | null {
     nasPath: r.nas_path ?? null,
     docsDone: countTrue(info.docs),
     docsTotal,
+    owner: r.owner_user || (typeof info.owner === "string" ? info.owner : ""),
+    year: Number(r.year),
+    dept: typeof info.dept === "string" ? info.dept : "",
+    folderNo: typeof info.folder_no === "string" ? info.folder_no : "",
+    projectNo: r.project_no ?? "",
     updatedAt: iso(r.updated_at),
   };
 }
@@ -253,6 +273,12 @@ async function addEvent(projectId: string, kind: string, actorId: string | null,
 export async function listProjects(db: Db = pool): Promise<ProjectListItem[]> {
   const rows = await q(db, `${LIST_SELECT} WHERE p.deleted_at IS NULL ORDER BY p.updated_at DESC, p.id`);
   return rows.map(toListItem).filter((x): x is ProjectListItem => x !== null);
+}
+
+/** 마지막 Z: 폴더 동기화 시각 (ISO), 한 번도 없으면 null. */
+export async function lastFolderSync(db: Db = pool): Promise<string | null> {
+  const rows = await q(db, "SELECT last_at FROM sync_state WHERE source = 'z'");
+  return rows.length ? iso(rows[0].last_at) : null;
 }
 
 export async function getProject(id: string, db: Db = pool): Promise<ProjectDetail | null> {
@@ -402,7 +428,7 @@ async function lastFolderEvent(projectId: string, db: Db): Promise<string | null
 /** 폴더가 말해 주는 상태를 스키마 값으로 */
 function schemaState(item: ZItem, existing: Row | null, existingInfo: Row) {
   const st = folderState(item);
-  const info: Row = { ...existingInfo, docs: st.docs, tag: st.tag, folder_no: item.num };
+  const info: Row = { ...existingInfo, docs: st.docs, tag: st.tag, folder_no: item.num, ...(st.owner ? { owner: st.owner } : {}) };
   if (item.dept !== undefined) info.dept = item.dept;
   if (st.status === "lead") info.lead = true;
   else delete info.lead;
@@ -481,7 +507,7 @@ async function applyCreate(a: Extract<SyncAction, { kind: "create" }>, year: num
                           nas_path, folder_link, folder_seen_at, source)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'linked', now(), 'folder')
      RETURNING id`,
-    [company[0]?.id ?? null, st.name, year, biz_type, case_code, clientId, next.stage, next.status, JSON.stringify(next.info), a.item.path],
+    [company[0]?.id ?? null, st.name, yearFromPath(a.item.path) ?? year, biz_type, case_code, clientId, next.stage, next.status, JSON.stringify(next.info), a.item.path],
   );
   await addEvent(rows[0].id as string, "created_from_folder", null, { path: a.item.path }, db);
 }

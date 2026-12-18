@@ -17,9 +17,11 @@ type Props = {
   smtpConfigured: boolean;
   sender: string;
   replyTo: string;
+  /** 홍보팀 (or 관리자). Others in 영업본부 see the list read-only: no sending, adding or deleting. */
+  canEdit: boolean;
 };
 
-export default function MailAndContacts({ contacts, sent, smtpConfigured, sender, replyTo }: Props) {
+export default function MailAndContacts({ contacts, sent, smtpConfigured, sender, replyTo, canEdit }: Props) {
   const [to, setTo] = useState("");
   const toRef = useRef<HTMLInputElement>(null);
 
@@ -31,10 +33,10 @@ export default function MailAndContacts({ contacts, sent, smtpConfigured, sender
   return (
     <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_380px]">
       <div className="grid content-start gap-6">
-        <Compose to={to} setTo={setTo} toRef={toRef} smtpConfigured={smtpConfigured} sender={sender} replyTo={replyTo} />
+        {canEdit && <Compose to={to} setTo={setTo} toRef={toRef} smtpConfigured={smtpConfigured} sender={sender} replyTo={replyTo} />}
         <SentLog sent={sent} />
       </div>
-      <Contacts contacts={contacts} onWrite={writeTo} />
+      <Contacts contacts={contacts} onWrite={writeTo} canEdit={canEdit} />
     </div>
   );
 }
@@ -148,7 +150,7 @@ function SentLog({ sent }: { sent: (SentMail & { senderName: string })[] }) {
   );
 }
 
-function Contacts({ contacts, onWrite }: { contacts: Contact[]; onWrite: (email: string) => void }) {
+function Contacts({ contacts, onWrite, canEdit }: { contacts: Contact[]; onWrite: (email: string) => void; canEdit: boolean }) {
   const [state, action, pending] = useActionState(addContact, undefined);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -160,7 +162,8 @@ function Contacts({ contacts, onWrite }: { contacts: Contact[]; onWrite: (email:
     <aside className={`${cardClass} self-start`}>
       <h2 className="font-semibold">담당자</h2>
 
-      <form ref={formRef} action={action} className="mt-4 grid grid-cols-2 gap-2">
+      {canEdit && (
+        <form ref={formRef} action={action} className="mt-4 grid grid-cols-2 gap-2">
         <input name="name" required placeholder="이름 *" aria-label="이름" className={inputClass} />
         <input name="title" placeholder="직함" aria-label="직함" className={inputClass} />
         <input name="company" placeholder="소속 (기관·업체)" aria-label="소속" className={`${inputClass} col-span-2`} />
@@ -175,7 +178,8 @@ function Contacts({ contacts, onWrite }: { contacts: Contact[]; onWrite: (email:
             {state.error}
           </p>
         )}
-      </form>
+        </form>
+      )}
 
       <ul className="mt-4 divide-y divide-zinc-200 dark:divide-zinc-800">
         {contacts.map((c) => (
@@ -187,16 +191,21 @@ function Contacts({ contacts, onWrite }: { contacts: Contact[]; onWrite: (email:
                 </p>
                 {c.company && <p className="text-xs text-zinc-500">{c.company}</p>}
               </div>
-              <form action={deleteContact.bind(null, c.id)}>
-                <button type="submit" className="text-xs text-zinc-500 hover:text-red-600">삭제</button>
-              </form>
+              {canEdit && (
+                <form action={deleteContact.bind(null, c.id)}>
+                  <button type="submit" className="text-xs text-zinc-500 hover:text-red-600">삭제</button>
+                </form>
+              )}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-              {c.email && (
-                <button type="button" onClick={() => onWrite(c.email)} className="font-medium text-red-600 hover:underline">
-                  ✉ {c.email}
-                </button>
-              )}
+              {c.email &&
+                (canEdit ? (
+                  <button type="button" onClick={() => onWrite(c.email)} className="font-medium text-red-600 hover:underline">
+                    ✉ {c.email}
+                  </button>
+                ) : (
+                  <span>✉ {c.email}</span>
+                ))}
               {c.phone && <span>☎ {c.phone}</span>}
             </div>
             {c.memo && <p className="mt-1 text-xs text-zinc-500">{c.memo}</p>}

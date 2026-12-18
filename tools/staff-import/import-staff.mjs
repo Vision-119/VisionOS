@@ -3,10 +3,10 @@
 //   node tools/staff-import/import-staff.mjs <파일.csv>           미리보기 (DB 에 쓰지 않음, 건수만)
 //   node tools/staff-import/import-staff.mjs <파일.csv> --apply   실제로 넣기
 //
-// CSV 머리줄: email,name,position,ext,team,level,aliases,system
+// CSV 머리줄: email,name,position,ext,team,level,system
 //   position = 직급 (주임 · 과장 · 전무 …), team = 포털 팀 id (department.app_key),
 //   level = 권한 등급: 수퍼관리자 · 관리자 · 팀장 · 멤버 (또는 super_admin · admin · leader · member, 비우면 멤버),
-//   system = "1" 이면 기술용 계정, aliases = 같은 사람으로 로그인되는 다른 주소 (공백으로 구분, 대부분 비움).
+//   system = "1" 이면 기술용 계정. email = 로그인 주소 (다른 주소로 로그인하는 사람은 그 주소를 적는다). aliases 칸은 있어도 무시한다 (V12 에서 삭제).
 //   예전 CSV(title · leader · admin 칸)도 읽는다: level 칸이 없으면 admin=1 → 관리자, leader=1 → 팀장. title 은 무시한다 (V10 에서 삭제).
 // - 수퍼관리자는 CSV 로 만들거나 내리지 않는다: 이미 수퍼관리자인 사람의 등급은 그대로 두고, 새 수퍼관리자는 사용자 관리 화면에서 정한다.
 //   단 DB 에 수퍼관리자가 한 명도 없을 때(처음 넣을 때)만 CSV 의 수퍼관리자를 받아들인다.
@@ -52,7 +52,7 @@ function parseCsv(text) {
 }
 
 const [head, ...body] = parseCsv(readFileSync(file, "utf8").replace(/^﻿/, ""));
-const NEED = ["email", "name", "position", "ext", "team", "aliases", "system"];
+const NEED = ["email", "name", "position", "ext", "team", "system"];
 const LEVEL_WORDS = { 수퍼관리자: "super_admin", 관리자: "admin", 팀장: "leader", 멤버: "member", 팀원: "member",
   super_admin: "super_admin", admin: "admin", leader: "leader", member: "member", "": "member" };
 const missing = NEED.filter((h) => !head.includes(h));
@@ -76,7 +76,6 @@ const people = body.map((r, i) => {
     level: head.includes("level")
       ? LEVEL_WORDS[col(r, "level").toLowerCase()] ?? LEVEL_WORDS[col(r, "level")] ?? null
       : col(r, "admin") === "1" ? "admin" : col(r, "leader") === "1" ? "leader" : "member",
-    aliases: col(r, "aliases").toLowerCase().split(/\s+/).filter(Boolean),
     system: col(r, "system") === "1",
   };
   if (!EMAIL.test(p.email)) problems.push(`${p.line}줄: 이메일 형식`);
@@ -124,12 +123,12 @@ try {
     for (const p of people) {
       const level = supers.has(p.email) ? "super_admin" : p.level === "super_admin" && !firstTime ? "admin" : p.level;
       const { rows } = await db.query(
-        `INSERT INTO app_user (email, name, position, ext, login_aliases, is_system, access_level, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'active')
+        `INSERT INTO app_user (email, name, position, ext, is_system, access_level, status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'active')
          ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name, position = EXCLUDED.position, ext = EXCLUDED.ext,
-           login_aliases = EXCLUDED.login_aliases, is_system = EXCLUDED.is_system, access_level = EXCLUDED.access_level, updated_at = now()
+           is_system = EXCLUDED.is_system, access_level = EXCLUDED.access_level, updated_at = now()
          RETURNING id`,
-        [p.email, p.name, p.position, p.ext, p.aliases, p.system, level],
+        [p.email, p.name, p.position, p.ext, p.system, level],
       );
       const id = rows[0].id;
       await db.query("DELETE FROM user_membership WHERE user_id = $1 AND is_primary", [id]);

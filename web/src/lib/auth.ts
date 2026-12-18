@@ -1,67 +1,68 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import type { Role, User } from "../types";
 import { getUserById } from "./repo/users";
 import { testAccountById } from "./testAccounts";
 import { getTeam } from "./org";
 import { PENDING_COOKIE, SESSION_COOKIE } from "./session";
+import { decodeToken, encodeToken, PENDING_TTL_SEC, REMEMBER_TTL_SEC, SESSION_TTL_SEC, type Purpose } from "./sessionToken";
 
 export { PENDING_COOKIE, SESSION_COOKIE };
 
-/** A signed-in user: a person from the database (uuid), or a development test account (test-…). */
-async function loadUser(userId: string): Promise<User | null> {
-  return userId.startsWith("test-") ? testAccountById(userId) : getUserById(userId);
+/** Development test accounts are not in the database: their session version is always 0. */
+export const TEST_SESSION_VERSION = 0;
+
+/** A signed-in user, if the cookie's session version still matches (a password reset or status change bumps it). */
+async function loadUser(userId: string, version: number): Promise<User | null> {
+  if (userId.startsWith("test-")) return version === TEST_SESSION_VERSION ? testAccountById(userId) : null;
+  const user = await getUserById(userId);
+  return user && user.sessionVersion === version ? user : null;
 }
 
-// Cookies hold `<userId>.<hmac>` so users can't forge another user's (e.g. an admin's) session.
-// The purpose is part of the signed value, so a pending (first-login) cookie can't be reused as a session.
-// Production refuses to sign or check any cookie without a real SESSION_SECRET (at least 32 characters):
-// anyone who knows a fallback could forge an admin session. Checked on use, not at import, so `next build`
-// still works on a machine without the secret.
-function secret(): string {
-  const s = process.env.SESSION_SECRET ?? "";
-  if (s.length >= 32) return s;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("SESSION_SECRET is missing or shorter than 32 characters — set it in the deployment environment.");
-  }
-  return s || "dev-only-insecure-secret";
-}
-
-type Purpose = "session" | "pending";
-
-const sign = (purpose: Purpose, value: string) =>
-  createHmac("sha256", secret()).update(`${purpose}:${value}`).digest("base64url");
-
-const encode = (purpose: Purpose, userId: string) => `${userId}.${sign(purpose, userId)}`;
-
-function decode(purpose: Purpose, raw: string): string | null {
-  const dot = raw.lastIndexOf(".");
-  if (dot < 0) return null;
-  const userId = raw.slice(0, dot);
-  const given = Buffer.from(raw.slice(dot + 1));
-  const expected = Buffer.from(sign(purpose, userId));
-  return given.length === expected.length && timingSafeEqual(given, expected) ? userId : null;
-}
-
-export const encodeSession = (userId: string) => encode("session", userId);
-export const encodePending = (userId: string) => encode("pending", userId);
-
-export const SESSION_COOKIE_OPTIONS = {
+const COOKIE_BASE = {
   httpOnly: true,
   sameSite: "lax",
   secure: process.env.NODE_ENV === "production",
   path: "/",
-  maxAge: 60 * 60 * 8,
 } as const;
 
-export const PENDING_COOKIE_OPTIONS = { ...SESSION_COOKIE_OPTIONS, maxAge: 60 * 15 } as const;
+/** The login cookie. 「로그인 유지」 off: a browser-session cookie the server accepts for 12 hours; on: 30 days. */
+export function sessionCookie(userId: string, version: number, remember: boolean) {
+  const ttl = remember ? REMEMBER_TTL_SEC : SESSION_TTL_SEC;
+  return {
+    name: SESSION_COOKIE,
+    value: encodeToken("session", userId, version, ttl),
+    ...COOKIE_BASE,
+    ...(remember ? { maxAge: ttl } : {}),
+  };
+}
+
+/** The first-login cookie (temporary password accepted, new password not chosen yet). */
+export function pendingCookie(userId: string, version: number) {
+  return {
+    name: PENDING_COOKIE,
+    value: encodeToken("pending", userId, version, PENDING_TTL_SEC),
+    ...COOKIE_BASE,
+    maxAge: PENDING_TTL_SEC,
+  };
+}
+
+/** 직원 화면 미리보기 cookie: only ever read for an admin's valid session, so its own lifetime matters little. */
+export const PREVIEW_COOKIE_OPTIONS = { ...COOKIE_BASE, maxAge: 60 * 60 * 8 } as const;
+
+async function userFromCookie(name: string, purpose: Purpose): Promise<User | null> {
+  const raw = (await cookies()).get(name)?.value;
+  if (!raw) return null;
+  // Checking the expiry reads the clock: with Cache Components that must happen at request time, not while prerendering.
+  await connection();
+  const claims = decodeToken(purpose, raw);
+  return claims ? loadUser(claims.userId, claims.version) : null;
+}
 
 /** The account that actually signed in, ignoring 직원 화면 미리보기. Use it only to start or stop a preview. */
 export async function getRealSession(): Promise<User | null> {
-  const raw = (await cookies()).get(SESSION_COOKIE)?.value;
-  const userId = raw ? decode("session", raw) : null;
-  return userId ? loadUser(userId) : null;
+  return userFromCookie(SESSION_COOKIE, "session");
 }
 
 /* ── 직원 화면 미리보기 (관리자 전용) ──
@@ -97,14 +98,17 @@ export async function getSession(): Promise<User | null> {
 
 /** The user who signed in with the temporary password and still has to choose a new one. */
 export async function getPendingUser(): Promise<User | null> {
-  const raw = (await cookies()).get(PENDING_COOKIE)?.value;
-  const userId = raw ? decode("pending", raw) : null;
-  return userId ? loadUser(userId) : null;
+  return userFromCookie(PENDING_COOKIE, "pending");
 }
 
-/** For server actions and protected content: the current user, or redirect to login. */
+/** Clears the login cookies and shows the login page (a route handler: pages can't delete cookies). */
+export const SIGNOUT_PATH = "/api/auth/signout";
+
+/** For server actions and protected content: the current user, or redirect to login.
+ * A cookie that is still there but no longer valid (expired, password reset, retired) goes through
+ * SIGNOUT_PATH first; otherwise the proxy would see the cookie and send /login straight back here. */
 export async function requireUser(): Promise<User> {
   const user = await getSession();
-  if (!user) redirect("/login");
-  return user;
+  if (user) return user;
+  redirect((await cookies()).has(SESSION_COOKIE) ? SIGNOUT_PATH : "/login");
 }

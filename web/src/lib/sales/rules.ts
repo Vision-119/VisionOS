@@ -1,13 +1,14 @@
 // 영업본부 현황판 규칙 (참고본: docs/reference/sales-board-artifact/index.html)
 
 export type ArtifactType = "nap" | "proc" | "cons" | "svc" | "gen";
-export type TabKey = "nap" | "gong" | "svc" | "gen";
+/** 사업 현황판 위쪽 탭 = 5유형 그대로 (2026-12-15, artifact 「VS 영업본부 현황판」과 같게). */
+export type TabKey = ArtifactType;
 export type BoardStatus = "run" | "lead" | "done";
 export type Stage = { n: string; d: [string, string][] };
 
 export const TYPES: Record<ArtifactType, { n: string; d: string }> = {
   nap: { n: "납품", d: "업체 B2B · A. 납품" },
-  proc: { n: "조달납품", d: "분납서 · 품목별 납품계" },
+  proc: { n: "물품", d: "분할납품요구서 · 품목별 납품계" },
   cons: { n: "공사", d: "도급 · 착공 → 준공" },
   svc: { n: "용역", d: "유지보수 · 설계 · 감리" },
   gen: { n: "일반공사", d: "업체 도급 · 관급자재 · ♠. 일반공사" },
@@ -15,18 +16,25 @@ export const TYPES: Record<ArtifactType, { n: string; d: string }> = {
 
 export const TAB_OF: Record<ArtifactType, TabKey> = {
   nap: "nap",
-  proc: "gong",
-  cons: "gong",
+  proc: "proc",
+  cons: "cons",
   svc: "svc",
   gen: "gen",
 };
 
 export const TABS: [TabKey, string, string][] = [
-  ["nap", "납품", "업체별 건 · A. 납품"],
-  ["gong", "공사", "조달납품 · 공사 · B. 공사"],
-  ["svc", "용역", "유지보수 · 설계 · 감리"],
-  ["gen", "일반공사", "업체별 건 · ♠. 일반공사"],
+  ["cons", "공사", "B. 공사 · 계약서에 「공사」 → 공사 (도급)"],
+  ["proc", "물품", "B. 공사 · 분할납품요구서 → 물품 (조달)"],
+  ["svc", "용역", "B. 공사 · 용역계약서 → 용역"],
+  ["gen", "일반공사", "B. 공사\\♠. 일반공사 → 일반공사 (민간)"],
+  ["nap", "납품", "A. 납품 → 납품 (민수 B2B)"],
 ];
+
+/** 입금 대기: 진행 중이고 세금계산서·대금청구 단계에 있는 사업. */
+export const isBillingStage = (type: ArtifactType, status: BoardStatus, stage: number) => {
+  const name = stagesOf(type, status)[stage]?.n ?? "";
+  return status === "run" && (name.includes("세금계산서") || name.includes("대금청구"));
+};
 
 export const STG: Record<ArtifactType, Stage[]> = {
   nap: [
