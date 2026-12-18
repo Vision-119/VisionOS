@@ -1,15 +1,6 @@
 import { DeptShell } from "../_components/DeptShell";
-import type { DeptNavItem } from "../_components/DeptNav";
 
-// 기업부설연구소 navbar — add a menu item here when you add a page under this folder.
-const NAV: DeptNavItem[] = [
-  { href: "/rnd", label: "팀 홈" },
-];
-
+// /rnd — access check for every page in this department. Menu items live in lib/menu.ts (DEPT_SCREENS["rnd"]).
 export default function RndLayout({ children }: LayoutProps<"/rnd">) {
-  return (
-    <DeptShell deptId="rnd" nav={NAV}>
-      {children}
-    </DeptShell>
-  );
+  return <DeptShell deptId="rnd">{children}</DeptShell>;
 }

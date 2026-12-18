@@ -34,7 +34,7 @@ D21 · D22는 로그인을 Spring Security에 둔다. **두 곳에 두면** 비�
 2. Next.js `(auth)/actions.ts`: 직접 검증 대신 API 호출, 응답의 `Set-Cookie`를 브라우저로 전달.
 3. `lib/auth.ts`의 `getSession()` → `/api/me` 호출로 교체. `requireUser()` 시그니처는 유지 → 화면 코드 수정 최소.
 4. 삭제: `lib/password.ts`, `DEMO_PASSWORD`, `SESSION_SECRET` 기본값 `"dev-only-insecure-secret"`, `nodemailer`.
-5. `data/staff.json` → DB `app_user` 로 가져오는 1회 스크립트 (개인정보, git 금지 유지).
+5. ~~`data/staff.json` → DB `app_user` 로 가져오는 1회 스크립트~~ **완료 (2026-12-11)**: V7 마이그레이션 + `tools/staff-import`. 지금은 Next.js 가 `app_user.password_hash`(scrypt)·`user_membership`·`user_role` 을 직접 읽는다 (`web/src/lib/repo/users.ts`). Spring Boot 로 옮길 때 같은 표를 쓰고, scrypt 해시는 확인 후 argon2id 로 다시 저장하거나 비밀번호 초기화.
 
 ## 주의
 - 같은 origin(Caddy)이라 CSRF 방어가 필요: Spring Security CSRF 토큰(쿠키→헤더 방식) 사용.

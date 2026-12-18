@@ -8,8 +8,10 @@ export async function GET(request: Request) {
   }
 
   const s = newOAuthState();
+  // 「로그인 유지」 chosen on the login page travels with the OAuth state until the callback sets the session.
+  const remember = new URL(request.url).searchParams.get("remember") === "1";
   const res = NextResponse.redirect(authorizeUrl(s, redirectUri(request.url)));
-  res.cookies.set(MS_STATE_COOKIE, JSON.stringify(s), {
+  res.cookies.set(MS_STATE_COOKIE, JSON.stringify({ ...s, remember }), {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",

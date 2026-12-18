@@ -1,0 +1,4 @@
+{
+  // Tailwind v4 at-rules (@theme, @custom-variant, @apply …) are valid; VS Code's plain CSS checker doesn't know them.
+  "css.lint.unknownAtRules": "ignore"
+}

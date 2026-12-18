@@ -8,13 +8,13 @@ import { MEMBER_TEAMS } from "../../lib/org";
 import { buildOrgChart } from "../../lib/orgChart";
 import { canManageOrg } from "../../lib/permissions";
 
-export const metadata: Metadata = { title: "관리자 | Vision119" };
+export const metadata: Metadata = { title: "관리자 | Vision119 OS" };
 
 async function AdminHome() {
   const user = await requireUser();
   if (!canManageOrg(user)) return <NoAccess message="관리자만 접근할 수 있습니다." />;
 
-  const org = buildOrgChart();
+  const org = await buildOrgChart();
 
   return (
     <>

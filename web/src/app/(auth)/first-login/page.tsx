@@ -5,7 +5,7 @@ import { getPendingUser } from "../../../lib/auth";
 import AuthCard from "../_components/AuthCard";
 import FirstLoginForm from "../_components/FirstLoginForm";
 
-export const metadata: Metadata = { title: "처음 로그인 | Vision119" };
+export const metadata: Metadata = { title: "처음 로그인 | Vision119 OS" };
 
 // Reads cookies (runtime data), so it renders inside <Suspense> and the card shell can prerender.
 async function Form() {

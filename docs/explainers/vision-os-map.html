@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VISION OS 화면 지도</title>
+<meta name="claude:search" content="An interactive map of an internal company portal, built like a small state machine. Pick a department, then a role, then a view, and the page opens a different panel: the sidebar menu tree that person sees, the project stage pipeline by business type, the visit-record flow, or the cross-department work flow. A clickable automaton diagram at the top shows where you are.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.css">
+<style>
+/* VOICE work: an internal reference for staff who find the portal confusing
+   IDEA a state machine (automaton): each choice is a transition, each state opens its own input panel
+   PICTURE the automaton itself, drawn large, the current state lit in VISION brand colour
+   COLOUR white / deep ink ground, VISION #33aad3 main, #2e90aa deep, #7fccdf light, admin red only for 관리자
+   TYPE Pretendard throughout, heavy weights for titles
+   LAYOUT laptop: automaton band full width, then controls left 340px + panel right; phone: title, automaton, steps, panel */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e171b);--ink:light-dark(#12202a,#e6eff2);--soft:light-dark(#4a5a64,#a9bcc4);--line:light-dark(#d5e1e6,#2a3a42);--panel:light-dark(#f3f8fa,#15232a);--b:#33aad3;--bd:light-dark(#2e90aa,#7fccdf);--bl:light-dark(#e3f3f9,#163845);--red:light-dark(#c62828,#f87171);--ok:light-dark(#1f7a4d,#5fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Pretendard,"Pretendard Variable","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 6px;font-weight:800;text-wrap:balance}
+h2{font-size:20px;margin:0 0 10px;font-weight:800;letter-spacing:-.01em}
+h3{font-size:16px;margin:16px 0 6px;font-weight:700}
+p{margin:0 0 10px}
+.lead{color:var(--soft);max-width:70ch}
+.top{background:var(--bl);padding-bottom:12px}
+.fig{position:relative;height:230px;margin-top:14px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig g[data-go]{cursor:pointer}
+.path{font-size:14px;color:var(--soft);margin-top:6px}
+.path b{color:var(--ink)}
+.main{display:grid;grid-template-columns:340px minmax(0,1fr);gap:28px;align-items:start}
+.steps{display:grid;gap:14px;position:sticky;top:12px}
+.step{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--bg)}
+.step.off{opacity:.45;pointer-events:none}
+.step h2{font-size:15px;margin-bottom:8px;display:flex;gap:8px;align-items:center}
+.n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--b);color:#fff;font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;cursor:pointer}
+.chip{min-height:40px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:14px}
+.chip:hover{border-color:var(--b)}
+.chip[aria-pressed=true]{background:var(--b);border-color:var(--b);color:#fff;font-weight:700}
+.chip.adm[aria-pressed=true]{background:var(--red);border-color:var(--red)}
+.chip:disabled{opacity:.4;cursor:not-allowed}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.views .chip{border-radius:10px;text-align:left;padding:10px 12px;min-height:56px}
+.views small{display:block;font-size:13px;font-weight:400;opacity:.85}
+button:focus-visible,input:focus-visible{outline:3px solid var(--b);outline-offset:2px}
+.panel{border:1px solid var(--line);border-radius:14px;padding:clamp(14px,2vw,24px);background:var(--panel);min-height:420px}
+.empty{color:var(--soft)}
+.tree,.tree ul{list-style:none;margin:0;padding:0}
+.tree ul{padding-left:18px;border-left:2px solid var(--line);margin:4px 0 10px 7px}
+.tree li{margin:3px 0}
+.sec{font-weight:800;font-size:14px;color:var(--bd);margin-top:10px}
+.it{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;text-align:left;background:none;border:0;color:var(--ink);padding:5px 6px;border-radius:8px;min-height:36px}
+.it:hover,.it.sel{background:var(--bl)}
+.tag{font-size:12px;line-height:1;padding:4px 7px;border-radius:999px;border:1px solid var(--line);color:var(--soft);white-space:nowrap}
+.tag.ok{color:var(--ok);border-color:currentColor}
+.tag.w{color:var(--bd);border-color:currentColor}
+.tag.lock{color:var(--red);border-color:currentColor}
+.detail{border:1px solid var(--b);border-radius:12px;padding:14px;background:var(--bg);margin-bottom:16px}
+.detail code,.path code{font-size:13px;overflow-wrap:anywhere}
+.cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px}
+input[type=search]{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);margin-bottom:10px}
+input[type=range]{width:100%;accent-color:var(--b);min-height:44px}
+.ramp{display:flex;gap:4px;margin:12px 0}
+.ramp div{flex:1;padding:10px 6px;text-align:center;font-size:13px;border-radius:8px;background:var(--bg);border:1px solid var(--line);color:var(--soft)}
+.ramp .done{background:var(--bl);color:var(--ink);border-color:var(--bl)}
+.ramp .now{background:var(--b);color:#fff;border-color:var(--b);font-weight:800}
+table{border-collapse:collapse;width:100%;font-size:14px;background:var(--bg)}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--soft);font-weight:600}
+.machine{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 14px}
+.machine span{padding:8px 12px;border-radius:10px;border:1px dashed var(--line);font-size:14px;color:var(--soft)}
+.machine span.on{border:2px solid var(--b);color:var(--ink);font-weight:800;background:var(--bg)}
+.machine i{font-style:normal;color:var(--soft)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.act{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--b);background:var(--bg);color:var(--bd);font-weight:700}
+.act.pri{background:var(--b);color:#fff}
+.act:disabled{opacity:.4;cursor:not-allowed}
+.log{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.log li{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:10px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px}
+.log li.new{border-color:var(--b)}
+.route{display:grid;gap:0}
+.stn{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:start}
+.stn .dot{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--bg);border:2px solid var(--line);font-weight:800;color:var(--soft)}
+.stn.has .dot{border-color:var(--b);color:var(--bd)}
+.stn.sel .dot{background:var(--b);color:#fff;border-color:var(--b)}
+.stn button.name{all:unset;cursor:pointer;font-weight:800;font-size:16px;padding:10px 0 2px;display:block}
+.stn button.name:focus-visible{outline:3px solid var(--b)}
+.hand{margin:2px 0 6px 21px;border-left:2px dashed var(--b);padding:4px 0 8px 33px;font-size:13px;color:var(--bd)}
+.meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:6px 0 4px}
+.meter i{display:block;height:100%;background:var(--b)}
+.note{font-size:13px;color:var(--soft);margin-top:12px}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}.steps{position:static}.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.fig{height:250px}.ramp{flex-wrap:wrap}.ramp div{flex:1 1 30%}table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:no-preference){.fig rect{transition:fill .25s,stroke .25s}}
+</style>
+</head>
+<body>
+<header class="band top">
+<div class="wrap">
+<h1>VISION OS 화면 지도</h1>
+<p class="lead">부서, 역할, 보기를 차례로 고르면 그다음 칸이 열립니다. 위의 상태 그림(오토마타)에서 지금 어느 단계에 있는지 보이고, 앞 단계를 누르면 거기로 돌아갑니다.</p>
+<div class="fig" id="fsm" role="img" aria-label="선택 단계 상태 그림: 시작, 부서, 역할, 보기, 그리고 네 가지 보기(메뉴 트리, 사업 파이프라인, 영업보고 흐름, 전체 흐름)"><svg id="fsmSvg"></svg></div>
+<p class="path" id="path"></p>
+</div>
+</header>
+
+<main class="band">
+<div class="wrap main">
+<aside class="steps">
+<section class="step" id="s1"><h2><span class="n">1</span>어느 부서인가요?</h2><div class="chips" id="teams"></div></section>
+<section class="step" id="s2"><h2><span class="n">2</span>역할은요?</h2><div class="chips" id="roles"></div></section>
+<section class="step" id="s3"><h2><span class="n">3</span>무엇을 볼까요?</h2><div class="views" id="views"></div></section>
+</aside>
+<section class="panel" id="out" aria-live="polite"></section>
+</div>
+<p class="wrap note">기준: 2026-12-11 코드 (<code>web/src/lib/menu.ts</code>, <code>org.ts</code>, <code>permissions.ts</code>, <code>sharing.ts</code>, <code>sales/rules.ts</code>, 영업보고 <code>sales/visits</code>). 「공유 받은 화면」은 시험용 예시 공유(서버를 다시 켜면 처음으로 돌아감) 기준입니다.</p>
+</main>
+
+<script>
+{
+const ORG=[
+ {id:"executive",name:"임원실",href:"/executive"},
+ {id:"management",name:"경영지원팀",href:"/management"},
+ {id:"sales",name:"영업본부",href:"/sales"},
+ {id:"tech-sales",name:"기술영업팀",p:"sales",href:"/sales/tech-sales"},
+ {id:"sales-planning",name:"영업기획팀",p:"sales",href:"/sales/visits"},
+ {id:"pr",name:"홍보팀",p:"sales",href:"/sales/pr"},
+ {id:"production",name:"생산팀",href:"/production"},
+ {id:"rnd",name:"기업부설연구소",href:"/rnd"},
+ {id:"sogong",name:"소공 (자회사)",href:"/",sub:1},
+ {id:"udpsys",name:"유디피시스 (자회사)",href:"/",sub:1}];
+// [key, label, built, shareable, features]
+const S={
+ executive:[["","임원 보고",0,0,"단계(창고)별 건수·지연, 매출, 주간 요약"]],
+ management:[["","구매·발주대장",0,1,"발주 등록, 발주대장, 거래처별 이력"],["invoices","계산서 요청",0,1,"매출·매입 계산서 요청, 발행 현황"],["payments","입금 확인",0,0,"입금·출금 내역, 미수금"],["expiry","인증·계약 만료",0,1,"인증 만료, 계약 만료, 만료 알림"],["hr","인사",0,0,"연차, 출장, 인사 기록"]],
+ sales:[["","사업 현황판",1,1,"진행·멈춘 사업, 단계별 파이프라인"],["projects/new","새 사업 등록",1,0,"분납서 자동 채우기, 폴더 대기 등록"],["documents","서류 생성",0,0,"착수계, 출고요청서, 납품계, 준공계, 대금청구 세트"],["calendar","납기·출고 캘린더",0,1,"납기, 출고"],["procurement","나라장터",0,1,"납품요구 수신함, MAS/식별번호, 만료 알림"],["clients","거래처",0,0,"발주처, 수요기관, 협력업체, 구매 이력"],["materials","자재 발주·입고",0,1,"발주, 입고"]],
+ "tech-sales":[["","유지보수 요청",0,1,"요청 접수, 처리 현황"],["field","현장 작업",0,0,"사진 업로드, 사진대지 자동 생성"],["reports","점검보고서",0,0,"보고서 작성"],["history","AS 이력",0,1,"현장 이력, 장비 이력"]],
+ "sales-planning":[["","영업기획 현황판",1,1,"기사 목록, 영업분석, 영업보고 (방문 기록·계획)"]],
+ pr:[["","시안 요청함",0,1,"시안 요청, 진행 현황"],["confirmed","확정 시안",0,1,"확정된 시안, 관리번호"],["numbers","관리번호 이력",0,0,"관리번호 조회"],["rules","지자체 디자인 규칙",0,1,"지자체별 규칙"],["catalog","카탈로그·자료실",0,1,"카탈로그, 자료실"],["contacts","이메일·담당자",1,0,""],["mail","메일 발송",1,0,""]],
+ production:[["","받은 요청·재고",0,0,"받은 요청 (사업·샘플·AS 부품·인쇄), 자재 재고 경고, 납기 기준 출고 캘린더"],["calendar","출고 캘린더",0,1,"납기 기준 출고 일정, 출고 완료 표시"],["bom","BOM",0,1,"제품별 BOM, 자재 소요량"],["inspection","출하검사",0,1,"출하성적서, 검사 기록"]],
+ sogong:[],udpsys:[],
+ rnd:[["","제품 DB",0,0,"제품 사양 편집, 조달식별번호"],["products","제품 목록",0,1,"제품 목록, 사양, 카탈로그 (조회)"],["integration","연동 개발 요청",0,0,"요청 접수 (Jira), 진행 현황"],["certs","MAS·직생 만료",0,1,"MAS 만료, 직접생산확인 만료, 인증"]]};
+const SHARES=[["production","calendar",["sales","tech-sales"]],["pr","confirmed",["production"]],["rnd","products",["sales","production"]],["rnd","certs",["sales","management"]],["tech-sales","history",["production"]]];
+const OPEN=["sales-planning"];
+const team=id=>ORG.find(t=>t.id===id);
+const kids=id=>ORG.filter(t=>t.p===id);
+const nm=id=>team(id)?.name??id;
+const href=(t,k)=>k?team(t).href+"/"+k:team(t).href;
+
+// ---- rules (same as permissions.ts / AppShell.tsx / sharing.ts) ----
+const isAdm=u=>u.role==="admin";
+const inScope=(u,t)=>u.team===t||team(t)?.p===u.team;
+const sameDiv=(u,t)=>{const d=team(t)?.p,m=team(u.team);return !!d&&!!m&&(m.id===d||m.p===d)};
+function canOpen(u,t){
+ if(isAdm(u))return true;
+ if(kids(t).length)return u.team===t||team(u.team)?.p===t;
+ return inScope(u,t)||(OPEN.includes(t)&&sameDiv(u,t));
+}
+const canWriteSales=u=>isAdm(u)||u.team==="sales"||team(u.team)?.p==="sales";
+const salesSide=t=>t==="sales"||team(t)?.p==="sales";
+const canEditShare=(u,t)=>isAdm(u)||(u.role!=="member"&&u.team===t);
+function homeDepts(u){const t=team(u.team);if(!t)return[];return (t.p?[t.p,t.id]:[t.id]).filter(id=>canOpen(u,id)&&S[id].length)}
+function received(u){
+ const mine=[u.team,team(u.team)?.p].filter(Boolean);
+ return SHARES.filter(([o,,to])=>o!==u.team&&to.some(x=>mine.includes(x))).map(([o,k])=>({o,k,l:S[o].find(s=>s[0]===k)[1]}));
+}
+function writeTag(u,t,s){
+ if(!s[2])return["준비 중",""];
+ if(salesSide(t))return canWriteSales(u)?["쓰기","w"]:["읽기만",""];
+ return["쓰기","w"];
+}
+const ROLE={member:"팀원",leader:"팀장",head:"본부장",admin:"관리자",ceo:"대표",vp:"전무",dir:"이사",staff:"직원"};
+const userOf=()=>({team:st.team,role:st.role==="head"?"leader":["ceo","vp","dir","staff"].includes(st.role)?"member":st.role});
+
+// ---- business pipeline (sales/rules.ts) ----
+const BIZ={
+ nap:["납품","업체 B2B",[["견적",[["견적서","01. 견적서"]]],["발주",[["발주서","02. 발주서"]]],["시안",[["시안 확정","03. 시안"]]],["출고요청",[["출고요청서","04. 출고요청서"]]],["납품",[["거래명세서","거래명세서"]]],["세금계산서",[["세금계산서","경영지원팀 발행"]]],["입금",[["입금 확인","폴더명 _입금완료(YYMMDD)"]]]]],
+ proc:["조달납품","분납서 · 품목별 납품계",[["분납서 접수",[["분할납품요구서","01. 분할납품요구서"]]],["착수계",[["착수서류 일체","/02-sales-chaksu"],["선급금신청 서류","02. 선급금신청 서류"]]],["실사 · 출고",[["현장실사보고서","02. 현장실사보고서"],["제작도면","05. 제작도면"],["출고요청서","06. 출고요청서"]]],["납품계",[["납품서류 일체","/02-sales-nabpum · 100. 납품계"],["사진대지","03. 사진대지"]]],["대금청구",[["대금청구서","101. 대금청구"],["세금계산서","경영지원팀"]]],["정산",[["정산서","200. 정산서"]]]]],
+ cons:["공사","도급 · 착공 → 준공",[["계약",[["공사계약서","01. 공사계약서"],["설계서","03. 설계서"]]],["착공",[["착공서류","02. 착공서류"],["현장대리인계","확인 필요"]]],["시공",[["작업사진","06. 작업사진"],["산업안전보건관리비","07. 산업안전관리비"],["자재검수","13. 자재검수"]]],["준공계",[["준공계","100. 준공계"],["준공도면","확인 필요"]]],["대금청구",[["대금청구서","101. 대금청구"],["세금계산서","경영지원팀"]]],["정산",[["정산서","200. 정산서"]]]]],
+ svc:["용역","유지보수 · 설계 · 감리",[["계약",[["계약서","계약서류"],["용역설명서 · 과업지시서","04. 용역설명서"]]],["착수",[["착수계","확인 필요"]]],["수행",[["유지보수관리카드","05. 유지보수관리카드"],["IP관리대장","06. IP관리대장"]]],["완료보고",[["완료보고서","확인 필요"]]],["대금청구",[["대금청구서","101. 대금청구"],["세금계산서","경영지원팀"]]]]],
+ gen:["일반공사","업체 도급 · 관급자재",[["견적 · 설계",[["견적서","01. 견적서"],["설계서 · 현장조사서","설계서 / 현장조사서"]]],["계약 · 발주",[["계약서 · 발주서 · 분할납품요구서","계약서 / 발주서 / 01. 분할납품요구서"]]],["착수 · 승인",[["착수계","02. 착수계"],["자재승인 · 제작도면","자재승인원 / 제작도면"]]],["납품 · 시공",[["납품계 · 출고요청서","100. 납품계 / 출고요청서"],["작업사진 · 사진대지","작업사진 / 사진대지"]]],["대금청구",[["준공계 · 청구서류","준공계 / 청구서류"],["세금계산서","경영지원팀"]]],["정산",[["정산서","200. 정산서"]]]]]};
+const LEAD=["영업 중 (계약 전)",[["현장조사서 · 현장실사보고서","04. 현장조사서"],["설계서 · 설계내역서","03. 설계서"],["시안 · 제안서","시안 / 제안서"],["견적서","견적서"]]];
+const who=(doc,where)=>/경영지원/.test(where)?"경영지원팀":/시안/.test(doc)?"홍보팀 → 영업본부":/출고요청/.test(doc)?"영업본부 → 생산팀":/사진/.test(doc)?"기술영업팀·영업본부":"영업본부";
+
+// ---- cross-department route (menu features + stage documents) ----
+const ROUTE=[
+ ["sales-planning","기관 방문·영업분석으로 사업 거리를 찾음","계약 가능성이 보이면 사업으로 넘김"],
+ ["sales","사업 등록 → 단계별 서류 (착수계·납품계·준공계·청구)","시안이 필요하면 시안 요청"],
+ ["pr","시안 확정, 관리번호, 지자체 디자인 규칙","확정 시안·출고요청서"],
+ ["rnd","제품 DB, 조달식별번호, MAS·직생 만료","제품 사양·BOM 근거"],
+ ["production","받은 요청·재고 → 출고 캘린더 → 출하검사","출고된 제품이 현장으로"],
+ ["tech-sales","현장 설치·사진대지, 점검보고서, AS","사진대지·완료 → 영업본부 준공·청구 서류"],
+ ["management","계산서 요청 → 발행, 입금 확인","입금 확인 → 사업 완료"],
+ ["executive","임원 보고: 단계별 건수·지연, 매출",""]];
+
+const VIEWS=[["menu","메뉴 트리","사이드바에 보이는 것"],["pipe","사업 파이프라인","유형별 단계와 서류"],["visit","영업보고 흐름","방문 기록이 쌓이는 방식"],["flow","전체 흐름","부서에서 부서로"]];
+const st={team:null,role:null,view:null,sel:null,q:"",biz:"proc",lead:false,stage:0,flow:"sales",vs:"계획",log:[],stage2:"영업중"};
+try{const s=JSON.parse(localStorage.getItem("vos-map")||"{}");if(s.team)Object.assign(st,{team:s.team,role:s.role,view:s.view})}catch(e){}
+const save=()=>{try{localStorage.setItem("vos-map",JSON.stringify({team:st.team,role:st.role,view:st.view}))}catch(e){}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function rolesFor(t){return t==="sales"?["head","admin"]:t==="executive"?["ceo","vp","dir"]:team(t)?.sub?["staff","admin"]:["member","leader","admin"]}
+
+function steps(){
+ $("teams").innerHTML=ORG.map(t=>`<button class="chip" data-team="${t.id}" aria-pressed="${st.team===t.id}">${t.p?"└ ":""}${esc(t.name)}</button>`).join("");
+ $("roles").innerHTML=st.team?rolesFor(st.team).map(r=>`<button class="chip ${r==="admin"?"adm":""}" data-role="${r}" aria-pressed="${st.role===r}">${ROLE[r]}</button>`).join(""):"";
+ $("views").innerHTML=VIEWS.map(([id,l,d])=>`<button class="chip" data-view="${id}" aria-pressed="${st.view===id}">${l}<small>${d}</small></button>`).join("");
+ $("s2").classList.toggle("off",!st.team);$("s3").classList.toggle("off",!st.role);
+ const p=["시작"];if(st.team)p.push(nm(st.team));if(st.role)p.push(ROLE[st.role]);if(st.view)p.push(VIEWS.find(v=>v[0]===st.view)[1]);
+ $("path").innerHTML="지금: "+p.map((x,i)=>i===p.length-1?`<b>${esc(x)}</b>`:esc(x)).join(" → ");
+}
+
+// ---- automaton drawing ----
+const svg=$("fsmSvg"),fig=$("fsm");
+function drawFsm(){
+ const W=fig.clientWidth,H=fig.clientHeight,narrow=W<640;
+ const cur=!st.team?"q1":!st.role?"q2":!st.view?"q3":st.view;
+ const order=["q0","q1","q2","q3"],reached=id=>order.indexOf(id)>=0&&order.indexOf(id)<order.indexOf(cur==="q1"||cur==="q2"||cur==="q3"?cur:"q4");
+ const chain=[["q0","시작"],["q1","부서"],["q2","역할"],["q3","보기"]];
+ const br=VIEWS.map(([id,l])=>[id,narrow?l.replace("사업 ","").replace(" 흐름",""):l]);
+ const N={};let out="";
+ const nh=40;
+ if(!narrow){
+  const cw=W*0.64,nw=Math.min(120,cw/4-34),gap=(cw-nw*4)/3;
+  chain.forEach(([id],i)=>N[id]={x:i*(nw+gap),y:H/2-nh/2,w:nw});
+  const bw=Math.min(170,W-cw-60),bx=W-bw-4,step=(H-20)/4;
+  br.forEach(([id],i)=>N[id]={x:bx,y:10+i*step+(step-nh)/2,w:bw});
+ }else{
+  const nw=(W-36)/4;
+  chain.forEach(([id],i)=>N[id]={x:i*(nw+12),y:20,w:nw});
+  br.forEach(([id],i)=>N[id]={x:i*(nw+12),y:H-nh-36,w:nw});
+ }
+ const lab={q1:st.team?nm(st.team):"",q2:st.role?ROLE[st.role]:""};
+ out+=`<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>`;
+ for(let i=0;i<3;i++){const a=N[chain[i][0]],b=N[chain[i+1][0]],y=a.y+nh/2,on=reachedState(chain[i+1][0]);
+  out+=`<line x1="${a.x+a.w}" y1="${y}" x2="${b.x-3}" y2="${y}" stroke="${on?"var(--b)":"var(--line)"}" stroke-width="2" marker-end="url(#ar)" style="color:${on?"var(--b)":"var(--line)"}"/>`;
+  const l=i===0?"":lab[chain[i+1][0]==="q2"?"q1":"q2"];
+  if(l&&!narrow)out+=`<text x="${(a.x+a.w+b.x)/2}" y="${y-10}" text-anchor="middle" font-size="13" fill="var(--bd)" font-weight="700" style="paint-order:stroke;stroke:var(--bl);stroke-width:4px">${esc(l)}</text>`;
+ }
+ const q3=N.q3;
+ br.forEach(([id])=>{const b=N[id],on=st.view===id;let d;
+  if(!narrow){const x1=q3.x+q3.w,y1=q3.y+nh/2,x2=b.x-3,y2=b.y+nh/2,mx=(x1+x2)/2;d=`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`}
+  else{const x1=q3.x+q3.w/2,y1=q3.y+nh,x2=b.x+b.w/2,y2=b.y-3;d=`M${x1},${y1} C${x1},${(y1+y2)/2} ${x2},${(y1+y2)/2} ${x2},${y2}`}
+  out+=`<path d="${d}" fill="none" stroke="${on?"var(--b)":"var(--line)"}" stroke-width="${on?2.5:1.5}" ${on?"":"stroke-dasharray='4 4'"} marker-end="url(#ar)" style="color:${on?"var(--b)":"var(--line)"}"/>`;
+ });
+ const all=[...chain,...br];
+ all.forEach(([id,l])=>{const n=N[id],isCur=id===cur,done=reachedState(id)&&!isCur,isBr=VIEWS.some(v=>v[0]===id);
+  const off=isBr&&!st.role;
+  const fill=isCur?"var(--b)":"var(--bg)",stroke=isCur||done?"var(--b)":"var(--line)",tc=isCur?"#fff":off?"var(--soft)":"var(--ink)";
+  const go=done?`data-go="${id}"`:isBr&&st.role?`data-go="${id}"`:"";
+  out+=`<g ${go} tabindex="${go?0:-1}" role="${go?"button":"presentation"}" aria-label="${esc(l)}"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${nh}" rx="${id==="q0"?20:10}" fill="${fill}" stroke="${stroke}" stroke-width="${isCur||done?2:1.5}" ${off?"stroke-dasharray='4 4'":""}/><text x="${n.x+n.w/2}" y="${n.y+nh/2+5}" text-anchor="middle" font-size="${narrow?13:14}" font-weight="${isCur?800:600}" fill="${tc}">${esc(l)}</text></g>`;
+ });
+ if(narrow&&(lab.q1||lab.q2))out+=`<text x="${W/2}" y="${N.q0.y+nh+26}" text-anchor="middle" font-size="13" fill="var(--bd)" font-weight="700">${esc([lab.q1,lab.q2].filter(Boolean).join(" · "))}</text>`;
+ svg.innerHTML=out;
+}
+function reachedState(id){
+ if(id==="q0")return true;
+ if(id==="q1")return true;
+ if(id==="q2")return !!st.team;
+ if(id==="q3")return !!st.role;
+ return st.view===id;
+}
+const fsmRO=new ResizeObserver(drawFsm);fsmRO.observe(fig);
+
+// ---- panels ----
+function screenDetail(t,k){
+ const s=S[t].find(x=>x[0]===k);if(!s)return"";
+ const u=userOf();
+ const openers=ORG.filter(x=>canOpen({team:x.id,role:x.id==="sales"?"leader":"member"},t)).map(x=>x.id==="sales"?"본부장":x.name);
+ const sh=SHARES.find(([o,kk])=>o===t&&kk===k);
+ const [wt]=writeTag(u,t,s);
+ return `<div class="detail"><h2>${esc(nm(t))} · ${esc(s[1])}</h2>
+ <p><code>${esc(href(t,k))}</code> · ${s[2]?'<span class="tag ok">완성된 화면</span>':'<span class="tag">준비 중 (기능 소개만 보임)</span>'} ${s[3]?'<span class="tag">공유 가능</span>':'<span class="tag">공유 안 함</span>'}</p>
+ ${s[4]?`<p>할 일: ${esc(s[4])}</p>`:""}
+ <p>여는 사람: ${esc(openers.join(", "))}, 관리자${OPEN.includes(t)?" (영업본부 모든 팀에 열림)":""}</p>
+ <p>이 사람(${esc(nm(st.team))} ${ROLE[st.role]}): <b>${canOpen(u,t)?wt:"열 수 없음"}</b>${salesSide(t)&&s[2]?" · 영업본부 화면은 영업본부 모든 팀과 관리자가 씁니다.":""}</p>
+ ${sh?`<p>공유 받는 부서(읽기 전용): ${esc(sh[2].map(nm).join(", "))}</p>`:""}</div>`;
+}
+function leaf(t,s,u){
+ const [wt,wc]=writeTag(u,t,s),k=t+"|"+s[0];
+ return `<li><button class="it ${st.sel===k?"sel":""}" data-sel="${k}">${esc(s[1])} ${s[2]?'<span class="tag ok">완성</span>':'<span class="tag">준비 중</span>'} <span class="tag ${wc}">${wt}</span></button></li>`;
+}
+function menuPanel(){
+ const u=userOf(),adm=isAdm(u),q=st.q.trim();
+ const match=l=>!q||l.includes(q);
+ let h=`<div class="cols"><div><h2>${esc(nm(st.team))} ${ROLE[st.role]}의 사이드바</h2>
+ <input type="search" id="q" placeholder="화면 이름으로 찾기" value="${esc(st.q)}">
+ <ul class="tree"><li class="sec">위 공통</li><ul>${[["홈","/"],["요청함","/requests"],adm?["전사 현황","/overview"]:["일정","/schedule"]].filter(x=>match(x[0])).map(x=>`<li class="it">${x[0]} <span class="tag">${x[1]}</span></li>`).join("")}</ul>`;
+ const secs=adm?ORG.filter(t=>S[t.id].length).map(t=>t.id):homeDepts(u);
+ if(adm)h+=`<li class="sec" style="color:var(--red)">관리자: 모든 부서 (일반 화면에서 부서 목록으로 보임)</li>`;
+ secs.forEach(t=>{
+  let items=S[t].filter(s=>match(s[1]));
+  const extra=kids(t).filter(c=>OPEN.includes(c.id)&&!secs.includes(c.id)).flatMap(c=>S[c.id].filter(s=>match(s[1])).map(s=>[c.id,s]));
+  h+=`<li class="sec">${esc(nm(t))}</li><ul><li class="it">공유용 <span class="tag ${canEditShare(u,t)?"w":""}">${canEditShare(u,t)?"바꿀 수 있음":"보기만"}</span></li>${items.map(s=>leaf(t,s,u)).join("")}${extra.map(([c,s])=>leaf(c,s,u).replace("</button>",' <span class="tag w">영업기획팀 화면</span></button>')).join("")}</ul>`;
+ });
+ const rec=adm?[]:received(u).filter(r=>match(r.l));
+ h+=`${team(st.team)?.sub?`<li class="sec">자회사: 부서 화면 없음 (기본 홈만)</li>`:""}<li class="sec">공유 받은 화면 (읽기 전용)</li><ul>${rec.length?rec.map(r=>`<li><button class="it ${st.sel===r.o+"|"+r.k?"sel":""}" data-sel="${r.o}|${r.k}">${esc(r.l)} <span class="tag">${esc(nm(r.o))}</span></button></li>`).join(""):`<li class="it empty">${adm?"관리자는 모든 부서를 직접 엶":"없음"}</li>`}</ul>`;
+ h+=`<li class="sec">아래 공통</li><ul>${["업무 흐름도","조직도","비상연락망"].concat(adm?["메뉴 트리","메뉴 점검"]:[]).map(x=>`<li class="it">${x}</li>`).join("")}</ul>`;
+ if(adm)h+=`<li class="sec" style="color:var(--red)">관리자 모드 (/admin, 빨간 틀)</li><ul><li class="it">팀 현황</li><li class="it">사용자 관리</li><li class="it">제품 관리</li><li class="it">직원 화면 미리보기 (부서·역할을 골라 그 직원 화면 그대로)</li></ul>`;
+ h+=`</ul></div><div>`;
+ const [st0,sk]=(st.sel||"").split("|");
+ h+=st.sel&&S[st0]?screenDetail(st0,sk):`<div class="detail"><p class="empty">왼쪽에서 화면을 누르면 주소, 완성 여부, 누가 열고 쓰는지가 여기 나옵니다.</p></div>`;
+ const locked=ORG.filter(t=>!canOpen(u,t.id));
+ h+=`<h3>열 수 없는 부서</h3><p>${locked.length?locked.map(t=>`<span class="tag lock">${esc(t.name)}</span>`).join(" "):"없음 (모두 열 수 있음)"}</p>
+ <p class="note">다른 부서 화면은 그 부서 팀장이 「공유용」에서 공유해야 「공유 받은 화면」에 읽기 전용으로 생깁니다.</p></div></div>`;
+ return h;
+}
+function pipePanel(){
+ const u=userOf(),b=BIZ[st.biz],stages=st.lead?[LEAD]:b[2];
+ st.stage=Math.min(st.stage,stages.length-1);
+ const cur=stages[st.stage];
+ let h=`<h2>사업 파이프라인 (사업 현황판)</h2><p>사업 유형을 고르면 단계와 단계마다 필요한 서류가 바뀝니다.</p>
+ <div class="chips">${Object.entries(BIZ).map(([k,v])=>`<button class="chip" data-biz="${k}" aria-pressed="${!st.lead&&st.biz===k}">${v[0]}</button>`).join("")}<button class="chip" data-lead="1" aria-pressed="${st.lead}">계약 전 (영업 중)</button></div>
+ ${st.lead?"":`<label for="stg" class="note" style="display:block;margin-top:12px">지금 단계: ${st.stage+1} / ${stages.length}</label><input type="range" id="stg" min="0" max="${stages.length-1}" value="${st.stage}">`}
+ <div class="ramp">${stages.map((s,i)=>`<div class="${i<st.stage?"done":i===st.stage?"now":""}">${esc(s[0])}</div>`).join("")}</div>
+ <h3>「${esc(cur[0])}」 단계 서류</h3><div class="scroll"><table><thead><tr><th>서류</th><th>폴더 · 만드는 곳</th><th>맡는 곳</th></tr></thead><tbody>${cur[1].map(([d,w])=>`<tr><td>${esc(d)}</td><td>${esc(w)}</td><td>${esc(who(d,w))}</td></tr>`).join("")}</tbody></table></div>
+ <p class="note">${st.lead?"계약 전 사업은 99xx 폴더에서 현장조사·설계·시안·제안·견적을 모읍니다.":esc(b[0]+": "+b[1])} · 서류가 폴더에 들어오면 현황판이 Z: 폴더를 읽어 단계를 맞춥니다. 「/02-sales-…」는 AI 서류 스킬입니다.</p>
+ <p>${esc(nm(st.team))} ${ROLE[st.role]}: <b>${canWriteSales(u)?"사업을 등록하고 고칠 수 있음":"현황판을 읽기만 함"}</b></p>`;
+ return h;
+}
+const NEXT={"계획":[["확정","확정","pri"],["방문 완료로 기록","완료",""],["못 만남 (수정에서)","못만남",""]],"확정":[["방문 완료로 기록","완료","pri"],["못 만남 (수정에서)","못만남",""]],"완료":[["+ 이 기관 방문 추가","계획","pri"],["기관 단계: 계약 완료","계약",""],["기관 단계: 중단","중단",""]],"못만남":[["+ 이 기관 방문 추가","계획","pri"],["기관 단계: 중단","중단",""]],"계약":[["처음부터 다시","reset",""]],"중단":[["다시 영업 중으로","영업중",""]]};
+function visitPanel(){
+ const u=userOf(),can=canWriteSales(u);
+ if(!st.log.length)st.log=[{s:"계획",n:1}];
+ const states=["계획","확정","완료","못만남"],orgs=["영업중","계약","중단"];
+ let h=`<h2>영업보고: 기록은 더하기만 합니다</h2><p>같은 기관에 다시 가면 새 기록이 한 줄 더해지고, 앞 기록은 그대로 남습니다. 계약되면 기관별 탭에서 「계약 완료」로 닫습니다.</p>
+ <p class="note">기록 상태</p><div class="machine">${states.map((x,i)=>`${i?"<i>→</i>":""}<span class="${st.vs===x?"on":""}">${x}</span>`).join("")}</div>
+ <p class="note">기관 단계</p><div class="machine">${orgs.map((x,i)=>`${i?"<i>·</i>":""}<span class="${st.stage2===x?"on":""}">${x==="영업중"?"영업 중":x}</span>`).join("")}</div>
+ <p>지금 누를 수 있는 버튼 (상태마다 달라짐):</p>
+ <div class="acts">${(NEXT[st.stage2==="계약"?"계약":st.stage2==="중단"?"중단":st.vs]||[]).map(([l,to,c])=>`<button class="act ${c}" data-vto="${to}" ${can?"":"disabled"}>${l}</button>`).join("")}</div>
+ ${can?"":`<p class="note">${esc(nm(st.team))} ${ROLE[st.role]}은(는) 영업본부 밖이라 읽기만 합니다.</p>`}
+ <h3>예시 기관의 기록 (위가 최신)</h3><ol class="log">${st.log.slice().reverse().map((r,i)=>`<li class="${i===0?"new":""}"><span class="tag ${r.s==="완료"?"ok":r.s==="못만남"?"lock":"w"}">${r.s}</span><b>${r.n}번째 방문</b><span>${r.s==="계획"?"사전조사 메모":r.s==="확정"?"날짜 확정":r.s==="완료"?"면담 내용·호응도 기록":"못 만남, 홍보물 두고 옴"}</span></li>`).join("")}</ol>
+ <p class="note">예시입니다. 삭제는 잘못 쓴 기록에만, 작성자 본인과 관리자만 할 수 있습니다.</p>`;
+ return h;
+}
+function flowPanel(){
+ const u=userOf();
+ const all=Object.values(S).flat(),built=all.filter(s=>s[2]).length;
+ let h=`<h2>전체 흐름: 일은 이렇게 부서를 지나갑니다</h2>
+ <p>완성된 화면 ${built}개 / 전체 ${all.length}개 <div class="meter"><i style="width:${(built/all.length*100).toFixed(0)}%"></i></div></p>
+ <div class="cols"><div class="route">`;
+ ROUTE.forEach(([t,what,hand],i)=>{
+  const has=S[t].some(s=>s[2]);
+  h+=`<div class="stn ${has?"has":""} ${st.flow===t?"sel":""}"><div class="dot">${i+1}</div><div><button class="name" data-flow="${t}">${esc(nm(t))}</button><div class="note" style="margin:0">${esc(what)}</div></div></div>${hand?`<div class="hand">${esc(hand)}</div>`:""}`;
+ });
+ const f=st.flow,ok=canOpen(u,f);
+ h+=`</div><div><div class="detail"><h2>${esc(nm(f))}</h2><p>${ok?`<span class="tag w">${esc(nm(st.team))} ${ROLE[st.role]}이(가) 열 수 있음</span>`:`<span class="tag lock">${esc(nm(st.team))} ${ROLE[st.role]}은(는) 열 수 없음</span>`}</p>
+ <ul class="tree">${S[f].map(s=>leaf(f,s,u)).join("")}</ul></div>
+ <p class="note">테두리가 파란 번호 = 완성된 화면이 있는 부서. 「업무 흐름도」 화면은 아직 준비 중이라, 이 흐름은 메뉴의 기능 목록과 사업 단계 서류(출고요청서 → 생산팀, 시안 → 홍보팀, 세금계산서 → 경영지원팀)에서 읽은 것입니다.</p></div></div>`;
+ return h;
+}
+function panel(){
+ const o=$("out");
+ if(!st.team){o.innerHTML=`<h2>1. 부서를 고르세요</h2><p class="empty">왼쪽에서 부서를 누르면 역할 칸이 열립니다. 「└」는 영업본부 아래 팀입니다.</p>`;return}
+ if(!st.role){o.innerHTML=`<h2>2. 역할을 고르세요</h2><p class="empty">${st.team==="sales"?"영업본부 자체에는 본부장만 있습니다. 팀원은 아래 팀(기술영업·영업기획·홍보)에 속합니다.":st.team==="executive"?"임원실은 대표·전무·이사 세 분이고 역할 구분이 없습니다. 세 분 모두 같은 화면을 봅니다.":team(st.team)?.sub?"자회사는 아직 부서 화면이 없어 기본 홈(공통 메뉴)만 봅니다.":"팀원과 팀장은 같은 화면을 보고, 팀장은 「공유용」을 바꿀 수 있습니다. 관리자는 모든 부서를 엽니다."}</p>`;return}
+ if(!st.view){o.innerHTML=`<h2>3. 무엇을 볼지 고르세요</h2><p class="empty">고르는 보기마다 다른 입력 칸이 열립니다: 메뉴 트리는 검색, 파이프라인은 사업 유형과 단계, 영업보고는 상태별 버튼, 전체 흐름은 부서 선택.</p>`;return}
+ o.innerHTML={menu:menuPanel,pipe:pipePanel,visit:visitPanel,flow:flowPanel}[st.view]();
+}
+function render(){steps();panel();drawFsm();save()}
+
+document.addEventListener("click",e=>{
+ const b=e.target.closest("[data-team],[data-role],[data-view],[data-sel],[data-biz],[data-lead],[data-vto],[data-flow],[data-go]");if(!b)return;
+ const d=b.dataset;
+ if(d.team){st.team=d.team;st.role=null;st.view=null;st.sel=null}
+ else if(d.role){st.role=d.role}
+ else if(d.view){st.view=d.view}
+ else if(d.sel){st.sel=d.sel}
+ else if(d.biz){st.biz=d.biz;st.lead=false;st.stage=0}
+ else if(d.lead){st.lead=!st.lead;st.stage=0}
+ else if(d.flow){st.flow=d.flow}
+ else if(d.vto){const to=d.vto;
+  if(to==="reset"){st.log=[{s:"계획",n:1}];st.vs="계획";st.stage2="영업중"}
+  else if(["계약","중단","영업중"].includes(to))st.stage2=to;
+  else if(to==="계획"){st.log.push({s:"계획",n:st.log.length+1});st.vs="계획"}
+  else{st.log[st.log.length-1].s=to;st.vs=to}}
+ else if(d.go){const g=d.go;if(g==="q1"){st.team=null;st.role=null;st.view=null}else if(g==="q2"){st.role=null;st.view=null}else if(g==="q3"){st.view=null}else if(st.role){st.view=g}}
+ render();
+});
+document.addEventListener("keydown",e=>{const g=e.target.closest&&e.target.closest("g[data-go]");if(g&&(e.key==="Enter"||e.key===" ")){e.preventDefault();g.dispatchEvent(new MouseEvent("click",{bubbles:true}))}});
+document.addEventListener("input",e=>{
+ if(e.target.id==="q"){st.q=e.target.value;const pos=e.target.selectionStart;panel();const q=$("q");q.focus();q.setSelectionRange(pos,pos)}
+ if(e.target.id==="stg"){st.stage=+e.target.value;panel();$("stg").focus()}
+});
+render();
+}
+</script>
+</body>
+</html>

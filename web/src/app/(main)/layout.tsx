@@ -1,5 +1,6 @@
-import { PageShell } from "../../components/AppHeader";
+import AppShell from "../../components/shell/AppShell";
 
+// Every signed-in work page: (shared) = pages for everyone, (dept) = one department's pages.
 export default function MainLayout({ children }: LayoutProps<"/">) {
-  return <PageShell mode="work">{children}</PageShell>;
+  return <AppShell mode="work">{children}</AppShell>;
 }

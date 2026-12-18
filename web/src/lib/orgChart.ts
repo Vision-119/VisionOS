@@ -1,5 +1,5 @@
 import type { User } from "../types";
-import { db } from "./db";
+import { listUsers } from "./repo/users";
 import { bySeniority, childTeams, COMPANY_NAME, getTeam, isHead } from "./org";
 
 // Plain, serializable tree for the client-side <OrgChart />.
@@ -39,7 +39,21 @@ function buildNode(id: string, name: string, staff: User[]): OrgNode {
   return { id, name, people, children, count: people.length + children.reduce((n, c) => n + c.count, 0) };
 }
 
-export function buildOrgChart(): OrgNode {
-  const staff = db.users.all().filter((u) => !u.system);
+/** One row of 비상연락망: the team path (e.g. ["영업본부", "기술영업팀"]) and the person. */
+export type ContactRow = OrgPerson & { path: string[] };
+
+/** Everyone in org-chart order (team by team, by seniority), for the 비상연락망 table. */
+export function contactRows(root: OrgNode): ContactRow[] {
+  const rows: ContactRow[] = [];
+  const walk = (node: OrgNode, path: string[]) => {
+    node.people.forEach((p) => rows.push({ ...p, path: path.length ? path : [node.name] }));
+    node.children.forEach((c) => walk(c, [...path, c.name]));
+  };
+  walk(root, []);
+  return rows;
+}
+
+export async function buildOrgChart(): Promise<OrgNode> {
+  const staff = (await listUsers()).filter((u) => !u.system && !u.test);
   return buildNode("", COMPANY_NAME, staff);
 }

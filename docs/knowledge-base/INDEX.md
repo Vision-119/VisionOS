@@ -23,3 +23,6 @@
 - `20261201-auth-ownership` — **로그인은 Spring Boot 한 곳** — `topics/infra/auth-ownership.md` — 지금 Next.js에 있는 로그인 코드를 Spring Boot로 옮기는 이유와 순서.
 - `20261201-setup-checklist` — **설정 체크리스트 (Docker · Caddy · Spring Boot · Python)** — `topics/infra/setup-checklist.md` — 처음 Docker Compose를 쓰는 사람이 위에서부터 체크하며 따라가는 설정 체크리스트 — 명령과 확인 방법 포함.
 - `20261201-setup-runbook` — **단계별 설정 순서 (12월 마일스톤)** — `topics/infra/setup-runbook.md` — 로컬 compose부터 사내 서버 이전까지 날짜·완료 기준·위험이 있는 실행 순서.
+
+### sales
+- `20261205-sales-board` — **영업본부 현황판 (실데이터) · 폴더 동기화** — `topics/sales-board.md` — 현황판 데이터 흐름, 폴더 매칭 5단계, `_vos.json` 마커, basic_info 키, TEMP(D24) 교체 지점, 테스트 sync 방법, 남은 확인 사항.

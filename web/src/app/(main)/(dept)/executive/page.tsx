@@ -1,6 +1,14 @@
+import { DeptScreen } from "../_components/DeptScreen";
 import { TeamHome } from "../_components/TeamHome";
 
-// /executive — 임원실 홈
+// /executive — main screen + the team's items and members.
 export default function ExecutivePage() {
-  return <TeamHome teamId="executive" />;
+  return (
+    <>
+      <DeptScreen teamId="executive" screenKey="" />
+      <div className="mt-5">
+        <TeamHome teamId="executive" />
+      </div>
+    </>
+  );
 }
